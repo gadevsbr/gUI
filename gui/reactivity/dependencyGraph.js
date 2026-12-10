@@ -107,18 +107,22 @@ export function createNodeId(prefix) {
 
 export function createOwner(label = "owner") {
   const parent = currentOwner && !currentOwner.disposed ? currentOwner : null;
+  // Sets/Maps criados sob demanda: a maioria dos owners nunca tem filhos,
+  // disposables ou contextos — alocar as 3 coleções em todo owner pesa no
+  // caminho quente (montagem/descarte de subárvores).
   const owner = {
     id: createNodeId("owner"),
     label,
     parent,
-    children: new Set(),
-    contexts: new Map(),
-    disposables: new Set(),
+    children: null,
+    contexts: null,
+    disposables: null,
     disposed: false,
     errorBoundary: null,
   };
 
   if (parent) {
+    parent.children ??= new Set();
     parent.children.add(owner);
   }
 
@@ -202,10 +206,11 @@ export function registerDisposable(dispose) {
     return () => {};
   }
 
+  owner.disposables ??= new Set();
   owner.disposables.add(dispose);
 
   return () => {
-    owner.disposables.delete(dispose);
+    owner.disposables?.delete(dispose);
   };
 }
 
@@ -214,28 +219,39 @@ export function disposeOwner(owner) {
     return;
   }
 
-  emitRuntimeEvent({
-    type: "owner:dispose",
-    owner: describeOwnerSnapshot(owner),
-    childCount: owner.children.size,
-    disposableCount: owner.disposables.size,
-  });
+  // Evento lazy: o payload (describe + contagens) só é montado quando há
+  // alguém ouvindo; sem listeners, o descarte não aloca nada aqui.
+  if (runtimeListeners.size > 0) {
+    emitRuntimeEvent({
+      type: "owner:dispose",
+      owner: describeOwnerSnapshot(owner),
+      childCount: owner.children?.size ?? 0,
+      disposableCount: owner.disposables?.size ?? 0,
+    });
+  }
 
   owner.disposed = true;
 
-  for (const child of Array.from(owner.children)) {
-    disposeOwner(child);
+  // Iteração direta nos Sets (sem Array.from): descartar o filho atual o
+  // remove do Set do pai durante a iteração, o que é seguro no iterador
+  // de Set — o próximo elemento não é afetado.
+  if (owner.children) {
+    for (const child of owner.children) {
+      disposeOwner(child);
+    }
+
+    owner.children.clear();
   }
 
-  owner.children.clear();
-
-  for (const dispose of Array.from(owner.disposables)) {
-    owner.disposables.delete(dispose);
-    dispose();
+  if (owner.disposables) {
+    for (const dispose of owner.disposables) {
+      owner.disposables.delete(dispose);
+      dispose();
+    }
   }
 
   if (owner.parent) {
-    owner.parent.children.delete(owner);
+    owner.parent.children?.delete(owner);
     owner.parent = null;
   }
 }
@@ -376,11 +392,16 @@ export function writeSignalNode(node, nextValue) {
 
   node.current = nextValue;
   node.version += 1;
-  emitRuntimeEvent({
-    type: "signal:write",
-    node: describeRuntimeNode(node),
-    valueSummary: summarizeValue(nextValue),
-  });
+  // Evento lazy: montar o payload (describe + summarize) a cada escrita
+  // custava alocações no caminho quente mesmo sem nenhum listener. Sem
+  // listeners, a escrita é só bump de versão + invalidação.
+  if (runtimeListeners.size > 0) {
+    emitRuntimeEvent({
+      type: "signal:write",
+      node: describeRuntimeNode(node),
+      valueSummary: summarizeValue(nextValue),
+    });
+  }
   invalidateSubscribers(node.subscribers);
   return nextValue;
 }
@@ -402,7 +423,9 @@ export function refreshComputed(node) {
   activeSubscriber = node;
   currentOwner = node.owner ?? null;
   node.running = true;
-  const startedAt = getNow();
+  // performance.now() só é chamado quando há listeners: sem eles, medir
+  // a duração do refresh seria custo puro no caminho quente.
+  const startedAt = runtimeListeners.size > 0 ? getNow() : 0;
 
   try {
     const nextValue = node.compute();
@@ -417,13 +440,15 @@ export function refreshComputed(node) {
     }
 
     captureSourceVersions(node);
-    emitRuntimeEvent({
-      type: "computed:refresh",
-      node: describeRuntimeNode(node),
-      changed,
-      durationMs: measureDuration(startedAt),
-      valueSummary: summarizeValue(nextValue),
-    });
+    if (runtimeListeners.size > 0) {
+      emitRuntimeEvent({
+        type: "computed:refresh",
+        node: describeRuntimeNode(node),
+        changed,
+        durationMs: measureDuration(startedAt),
+        valueSummary: summarizeValue(nextValue),
+      });
+    }
     return node.current;
   } finally {
     node.running = false;
@@ -449,13 +474,15 @@ export function executeSubscriber(node) {
 
   node.pending = false;
   node.running = true;
-  const startedAt = getNow();
+  const startedAt = runtimeListeners.size > 0 ? getNow() : 0;
 
   if (node.cleanup) {
-    emitRuntimeEvent({
-      type: "subscriber:cleanup",
-      node: describeRuntimeNode(node),
-    });
+    if (runtimeListeners.size > 0) {
+      emitRuntimeEvent({
+        type: "subscriber:cleanup",
+        node: describeRuntimeNode(node),
+      });
+    }
     node.cleanup();
     node.cleanup = null;
   }
@@ -472,12 +499,14 @@ export function executeSubscriber(node) {
     node.cleanup = typeof cleanup === "function" ? cleanup : null;
     node.initialized = true;
     captureSourceVersions(node);
-    emitRuntimeEvent({
-      type: "subscriber:flush",
-      node: describeRuntimeNode(node),
-      durationMs: measureDuration(startedAt),
-      hasCleanup: Boolean(node.cleanup),
-    });
+    if (runtimeListeners.size > 0) {
+      emitRuntimeEvent({
+        type: "subscriber:flush",
+        node: describeRuntimeNode(node),
+        durationMs: measureDuration(startedAt),
+        hasCleanup: Boolean(node.cleanup),
+      });
+    }
   } finally {
     activeSubscriber = previousSubscriber;
     currentOwner = previousOwner;
@@ -490,10 +519,12 @@ export function disposeSubscriber(node) {
     return;
   }
 
-  emitRuntimeEvent({
-    type: "subscriber:dispose",
-    node: describeRuntimeNode(node),
-  });
+  if (runtimeListeners.size > 0) {
+    emitRuntimeEvent({
+      type: "subscriber:dispose",
+      node: describeRuntimeNode(node),
+    });
+  }
 
   node.disposed = true;
   node.pending = false;
@@ -558,10 +589,23 @@ function trackDependency(source) {
 }
 
 function captureSourceVersions(node) {
-  node.sourceVersions.clear();
+  // Reconciliação em vez de reconstrução: o Map sobrevive entre execuções
+  // (cleanupSources não o limpa mais), então só removemos entradas de fontes
+  // que deixaram de ser rastreadas e atualizamos as versões que mudaram.
+  // Com dependências estáveis — o caso comum — isso evita limpar e remontar
+  // o Map inteiro a cada execução.
+  for (const source of node.sourceVersions.keys()) {
+    if (!node.sources.has(source)) {
+      node.sourceVersions.delete(source);
+    }
+  }
 
   for (const source of node.sources) {
-    node.sourceVersions.set(source, getSourceVersion(source));
+    const version = getSourceVersion(source);
+
+    if (node.sourceVersions.get(source) !== version) {
+      node.sourceVersions.set(source, version);
+    }
   }
 }
 
@@ -575,11 +619,18 @@ function cleanupSources(node) {
   }
 
   node.sources.clear();
-  node.sourceVersions.clear();
+  // sourceVersions é preservado de propósito: captureSourceVersions o
+  // reconcilia após a execução. Limpá-lo aqui (e de novo lá) era trabalho
+  // duplicado a cada execução. Em nós descartados o Map retido nunca é
+  // lido — executeSubscriber/refreshComputed checam `disposed` antes.
 }
 
 function invalidateSubscribers(subscribers) {
-  for (const subscriber of Array.from(subscribers)) {
+  // Iteração direta no Set (sem Array.from): invalidar um subscriber não
+  // adiciona nem remove entradas do Set que está sendo percorrido — o
+  // subscriber só marca `pending` e agenda o job — então a cópia era
+  // alocação pura no caminho quente (uma por escrita de signal).
+  for (const subscriber of subscribers) {
     invalidateSubscriber(subscriber);
   }
 }
@@ -595,10 +646,12 @@ function invalidateSubscriber(node) {
     }
 
     node.dirty = true;
-    emitRuntimeEvent({
-      type: "computed:invalidate",
-      node: describeRuntimeNode(node),
-    });
+    if (runtimeListeners.size > 0) {
+      emitRuntimeEvent({
+        type: "computed:invalidate",
+        node: describeRuntimeNode(node),
+      });
+    }
     invalidateSubscribers(node.subscribers);
     return;
   }

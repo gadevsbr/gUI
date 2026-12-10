@@ -37,6 +37,7 @@ export function provideContext(context, value, render) {
   }
 
   const providerOwner = createOwner(`provider:${context?.label ?? context?.id ?? "context"}`);
+  providerOwner.contexts ??= new Map();
   providerOwner.contexts.set(context.id, value);
 
   const rendered = withOwner(providerOwner, () =>

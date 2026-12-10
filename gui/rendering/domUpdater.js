@@ -108,11 +108,15 @@ export function setTextContent(node, value) {
   }
 
   node.data = nextValue;
-  emit({
-    type: "text",
-    node,
-    value: nextValue,
-  });
+  // Guarda no call site: sem instrumentação, nem o literal do payload é
+  // alocado — emit() já retornava cedo, mas o objeto era construído antes.
+  if (hasInstrumentation()) {
+    emit({
+      type: "text",
+      node,
+      value: nextValue,
+    });
+  }
 }
 
 export function setAttributeValue(element, name, value) {
@@ -136,7 +140,7 @@ export function setAttributeValue(element, name, value) {
       mutated = true;
     }
 
-    if (mutated) {
+    if (mutated && hasInstrumentation()) {
       emit({
         type: "attribute",
         element,
@@ -159,7 +163,7 @@ export function setAttributeValue(element, name, value) {
       mutated = true;
     }
 
-    if (mutated) {
+    if (mutated && hasInstrumentation()) {
       emit({
         type: "attribute",
         element,
@@ -183,7 +187,7 @@ export function setAttributeValue(element, name, value) {
     mutated = true;
   }
 
-  if (mutated) {
+  if (mutated && hasInstrumentation()) {
     emit({
       type: "attribute",
       element,
@@ -195,32 +199,41 @@ export function setAttributeValue(element, name, value) {
 
 export function insertNodesBefore(anchor, nodes) {
   const parent = anchor.parentNode;
+  const instrumented = hasInstrumentation();
 
   for (const node of nodes) {
     const hadParent = Boolean(node.parentNode);
     parent.insertBefore(node, anchor);
-    emit({
-      type: "structure",
-      action: hadParent ? "move" : "insert",
-      node,
-      anchor,
-    });
+    if (instrumented) {
+      emit({
+        type: "structure",
+        action: hadParent ? "move" : "insert",
+        node,
+        anchor,
+      });
+    }
   }
 }
 
 export function appendNodes(parent, nodes) {
+  const instrumented = hasInstrumentation();
+
   for (const node of nodes) {
     const hadParent = Boolean(node.parentNode);
     parent.appendChild(node);
-    emit({
-      type: "structure",
-      action: hadParent ? "move" : "insert",
-      node,
-    });
+    if (instrumented) {
+      emit({
+        type: "structure",
+        action: hadParent ? "move" : "insert",
+        node,
+      });
+    }
   }
 }
 
 export function removeNodes(nodes) {
+  const instrumented = hasInstrumentation();
+
   for (const node of nodes) {
     if (!node.parentNode) {
       continue;
@@ -228,13 +241,15 @@ export function removeNodes(nodes) {
 
     // getBoundingClientRect() força reflow: só medir quando alguém estiver
     // observando as atualizações de DOM (inspector/hook ativo).
-    const rect = hasInstrumentation() ? captureRect(node) : null;
+    const rect = instrumented ? captureRect(node) : null;
     node.parentNode.removeChild(node);
-    emit({
-      type: "structure",
-      action: "remove",
-      node,
-      rect,
-    });
+    if (instrumented) {
+      emit({
+        type: "structure",
+        action: "remove",
+        node,
+        rect,
+      });
+    }
   }
 }
