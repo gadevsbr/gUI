@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { html, toTemplateNodes } from "../../gui/rendering/html.js";
+import { createApp } from "../../gui/core/createApp.js";
 import { signal } from "../../gui/reactivity/signal.js";
 import { disposeTemplateResult } from "../../gui/rendering/templateResult.js";
 
@@ -114,4 +115,136 @@ describe("html() template engine", () => {
     expect(p.textContent).toBe("foo"); // não atualizou
   });
 
+});
+
+describe("html() interpolação parcial em atributo", () => {
+  it("renderiza class com prefixo estático e valor reativo", async () => {
+    const active = signal(false);
+    const view = html`<div class="btn ${() => (active.value ? "on" : "off")}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.className).toBe("btn off");
+
+    active.value = true;
+    await Promise.resolve();
+
+    expect(div.className).toBe("btn on");
+  });
+
+  it("preserva prefixo e sufixo estáticos ao atualizar", async () => {
+    const size = signal("sm");
+    const view = html`<div class="btn ${() => size.value} rounded"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.className).toBe("btn sm rounded");
+
+    size.value = "lg";
+    await Promise.resolve();
+
+    expect(div.className).toBe("btn lg rounded");
+  });
+
+  it("interpolação parcial com valor estático resolve uma vez", () => {
+    const view = html`<div class="btn ${"primary"}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.className).toBe("btn primary");
+    expect(div.getAttribute("class")).not.toContain("__gui_attr_");
+  });
+
+  it("interpolação parcial com signal direto (token reativo)", async () => {
+    // O token reativo só é criado dentro de captura de template (createApp,
+    // list, Show...); fora dela, `theme.value` seria lido como string comum.
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const theme = signal("dark");
+    const app = createApp(container, () => html`<div class="theme-${theme.value}"></div>`);
+    const div = container.querySelector("div");
+
+    expect(div.className).toBe("theme-dark");
+
+    theme.value = "light";
+    await Promise.resolve();
+
+    expect(div.className).toBe("theme-light");
+    app.unmount();
+  });
+
+  it("não vaza o marcador quando o valor parcial é null", async () => {
+    const label = signal(null);
+    const view = html`<div data-label="prefix-${() => label.value}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.getAttribute("data-label")).toBe("prefix-");
+    expect(div.getAttribute("data-label")).not.toContain("__gui_attr_");
+
+    label.value = "x";
+    await Promise.resolve();
+
+    expect(div.getAttribute("data-label")).toBe("prefix-x");
+  });
+
+  it("segunda interpolação no mesmo atributo é estática e avisa", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = signal("a");
+    const second = signal("b");
+    const view = html`<div class="${() => first.value} ${() => second.value}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.className).toBe("a b");
+    expect(div.getAttribute("class")).not.toContain("__gui_attr_");
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Attribute "class" has more than one interpolation'),
+    );
+
+    warnSpy.mockRestore();
+  });
+
+  it("segunda interpolação estática não acompanha mudanças do signal", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = signal("a");
+    const second = signal("b");
+    const view = html`<div class="${() => first.value} ${() => second.value}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    second.value = "B2";
+    await Promise.resolve();
+    expect(div.className).toBe("a b");
+
+    first.value = "A2";
+    await Promise.resolve();
+    expect(div.className).toBe("A2 b");
+
+    warnSpy.mockRestore();
+  });
+
+  it("atributo com > no valor antes da interpolação parcial", async () => {
+    const mode = signal("x");
+    const view = html`<div title="a>b" class="btn ${() => mode.value}"></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    expect(div.getAttribute("title")).toBe("a>b");
+    expect(div.className).toBe("btn x");
+
+    mode.value = "y";
+    await Promise.resolve();
+
+    expect(div.className).toBe("btn y");
+  });
+
+  it("avisa quando a interpolação cai num contexto sem suporte", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const value = "some";
+    const view = html`<div><!-- ${value} --></div>`;
+    const div = toTemplateNodes(view)[0];
+
+    // O valor some dentro do comentário (o parser não cria o nó da part) e
+    // o aviso explícito substitui a falha silenciosa anterior.
+    expect(div.textContent).not.toContain("some");
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("was not found in the rendered template"),
+    );
+
+    warnSpy.mockRestore();
+  });
 });

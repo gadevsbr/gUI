@@ -158,6 +158,58 @@ function setupAttributeBinding(part, value) {
   });
 }
 
+function stringifyAttributeValue(value) {
+  if (value === null || value === undefined || value === false) {
+    return "";
+  }
+
+  return String(value);
+}
+
+function composePartialAttributeValue(part, value) {
+  return `${part.prefix ?? ""}${stringifyAttributeValue(value)}${part.suffix ?? ""}`;
+}
+
+function setupPartialAttributeBinding(part, value) {
+  if (!isReactiveBinding(value)) {
+    setAttributeValue(part.element, part.name, composePartialAttributeValue(part, value));
+    return;
+  }
+
+  createBindingEffect(() => {
+    setAttributeValue(
+      part.element,
+      part.name,
+      composePartialAttributeValue(part, resolveBindingValue(value)),
+    );
+  }, {
+    label: `attr-partial:${part.name}`,
+  });
+}
+
+function setupStaticPartialAttributeBinding(part, value, parts) {
+  const resolved = stringifyAttributeValue(resolveBindingValue(value));
+
+  // Substitui o marcador no valor do atributo no DOM...
+  const currentValue = part.element.getAttribute(part.name) ?? "";
+  part.element.setAttribute(part.name, currentValue.split(part.marker).join(resolved));
+
+  // ...e no prefixo/sufixo já extraídos do binding reativo do mesmo
+  // atributo, para a composição dele não vazar o marcador.
+  for (const sibling of parts) {
+    if (
+      sibling?.type !== "attribute-partial" ||
+      sibling.element !== part.element ||
+      sibling.name !== part.name
+    ) {
+      continue;
+    }
+
+    sibling.prefix = (sibling.prefix ?? "").split(part.marker).join(resolved);
+    sibling.suffix = (sibling.suffix ?? "").split(part.marker).join(resolved);
+  }
+}
+
 function setupEventBinding(part, value) {
   if (!isFunction(value)) {
     warn(`Event binding "${part.name}" expects a function.`, { once: true });
@@ -173,8 +225,26 @@ function setupEventBinding(part, value) {
 }
 
 export function setupBindings(parts, values) {
+  // Pass 1: interpolações estáticas (2ª+ no mesmo atributo) são resolvidas
+  // uma vez e embutidas no atributo antes dos bindings reativos comporem o
+  // valor final — senão o marcador delas vazaria para o DOM.
   for (const part of parts) {
+    if (part?.type === "attribute-partial-static") {
+      setupStaticPartialAttributeBinding(part, values[part.index], parts);
+    }
+  }
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+
     if (!part) {
+      // Uma interpolação que não foi localizada no fragmento (ex.: dentro de
+      // comentário, de <script>/<style> ou de atributo sem aspas) não pode
+      // falhar em silêncio: sem o aviso, o valor some sem deixar rastro.
+      warn(
+        `Interpolation #${index} was not found in the rendered template. It may be inside a comment, <script>/<style> content, or an unsupported attribute context.`,
+        { once: true },
+      );
       continue;
     }
 
@@ -187,6 +257,15 @@ export function setupBindings(parts, values) {
 
     if (part.type === "attribute") {
       setupAttributeBinding(part, value);
+      continue;
+    }
+
+    if (part.type === "attribute-partial") {
+      setupPartialAttributeBinding(part, value);
+      continue;
+    }
+
+    if (part.type === "attribute-partial-static") {
       continue;
     }
 

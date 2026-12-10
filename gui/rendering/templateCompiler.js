@@ -1,15 +1,88 @@
+import { warn } from "../utils/warn.js";
+
 const templateCache = new WeakMap();
+const PARTIAL_MARKER = "__gui_attr_";
 
-export function readAttributeContext(chunk) {
-  const lastOpen = chunk.lastIndexOf("<");
-  const lastClose = chunk.lastIndexOf(">");
+/**
+ * Analisa o trecho de markup acumulado e detecta se a próxima interpolação
+ * cai dentro de um atributo de uma tag aberta.
+ *
+ * O scanner ignora `<` e `>` dentro de valores citados (ex.: `title="a>b"`)
+ * e só considera aspas quando está dentro de uma tag — um apóstrofo no texto
+ * (ex.: "It's") não pode abrir um valor de atributo.
+ *
+ * Retorna null quando não está dentro de uma tag, ou um descritor:
+ * - `{ name, partial: false, prefix: "", quote }`: o chunk termina em
+ *   `nome=` (com aspa opcional) — a interpolação É o valor do atributo.
+ * - `{ name, partial: true, prefix, quote }`: o chunk termina dentro de um
+ *   valor citado (`nome="prefixo`) — interpolação parcial em atributo.
+ */
+export function scanAttributeContext(chunk) {
+  let inTag = false;
+  let quote = null;
+  let tagStart = -1;
 
-  if (lastOpen <= lastClose) {
+  for (let index = 0; index < chunk.length; index += 1) {
+    const char = chunk[index];
+
+    if (inTag && quote) {
+      if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (inTag && (char === '"' || char === "'")) {
+      quote = char;
+      continue;
+    }
+
+    if (char === "<") {
+      inTag = true;
+      tagStart = index;
+      continue;
+    }
+
+    if (char === ">") {
+      inTag = false;
+      quote = null;
+    }
+  }
+
+  if (!inTag || tagStart === -1) {
     return null;
   }
 
-  const match = /([^\s<>"'=\/]+)\s*=\s*["']?$/.exec(chunk);
-  return match ? match[1] : null;
+  const tagContent = chunk.slice(tagStart + 1);
+
+  const fullMatch = /([^\s<>"'=\/]+)\s*=\s*(["'])?$/.exec(tagContent);
+
+  if (fullMatch) {
+    return {
+      name: fullMatch[1],
+      partial: false,
+      prefix: "",
+      quote: fullMatch[2] ?? null,
+    };
+  }
+
+  const partialMatch = /([^\s<>"'=\/]+)\s*=\s*(["'])((?:(?!\2)[\s\S])*)$/.exec(tagContent);
+
+  if (partialMatch) {
+    return {
+      name: partialMatch[1],
+      partial: true,
+      prefix: partialMatch[3],
+      quote: partialMatch[2],
+    };
+  }
+
+  return null;
+}
+
+export function readAttributeContext(chunk) {
+  const context = scanAttributeContext(chunk);
+  return context && !context.partial ? context.name : null;
 }
 
 export function compileTemplate(strings) {
@@ -23,17 +96,71 @@ export function compileTemplate(strings) {
   for (let index = 0; index < strings.length - 1; index += 1) {
     const chunk = strings[index];
     markup += chunk;
-    const attributeName = readAttributeContext(markup);
+    const context = scanAttributeContext(markup);
 
-    if (attributeName) {
+    if (context && !context.partial) {
+      const attributeName = context.name;
       const marker = `__gui_attr_${index}__`;
+      const nextChunk = strings[index + 1] ?? "";
+      // `class="${x}"`: o próximo chunk começa com a aspa de fechamento, então
+      // a interpolação É o valor inteiro. Senão (`class="${x} foo"`), o valor
+      // continua depois dela — é interpolação parcial com prefixo vazio.
+      const isWholeValue = context.quote === null || nextChunk.startsWith(context.quote);
 
-      parts.push({
-        index,
-        type: attributeName.startsWith("on:") ? "event" : "attribute",
-        name: attributeName,
-        marker,
-      });
+      if (isWholeValue) {
+        parts.push({
+          index,
+          type: attributeName.startsWith("on:") ? "event" : "attribute",
+          name: attributeName,
+          marker,
+        });
+      } else {
+        parts.push({
+          index,
+          type: "attribute-partial",
+          name: attributeName,
+          marker,
+          prefix: "",
+          quote: context.quote,
+        });
+      }
+
+      markup += marker;
+      continue;
+    }
+
+    if (context?.partial) {
+      const marker = `__gui_attr_${index}__`;
+      // Uma segunda interpolação no mesmo atributo: o prefixo estático já
+      // contém o marcador da primeira. v1 suporta só uma interpolação
+      // reativa por valor de atributo; as demais são resolvidas uma vez
+      // como texto estático (ver setupBindings).
+      const isSecondInSameAttribute = context.prefix.includes(PARTIAL_MARKER);
+
+      if (isSecondInSameAttribute) {
+        warn(
+          `Attribute "${context.name}" has more than one interpolation; only the first is reactive. Later interpolations are resolved once as static text.`,
+          { once: true },
+        );
+
+        parts.push({
+          index,
+          type: "attribute-partial-static",
+          name: context.name,
+          marker,
+          prefix: context.prefix,
+          quote: context.quote,
+        });
+      } else {
+        parts.push({
+          index,
+          type: "attribute-partial",
+          name: context.name,
+          marker,
+          prefix: context.prefix,
+          quote: context.quote,
+        });
+      }
 
       markup += marker;
       continue;
@@ -68,10 +195,19 @@ export function locateTemplateParts(fragment, partDefinitions) {
   const partMap = new Array(partDefinitions.length);
   const commentMarkers = new Map();
   const attributeMarkers = new Map();
+  const partialMarkers = new Map();
 
   for (const definition of partDefinitions) {
     if (definition.type === "node") {
       commentMarkers.set(definition.marker, definition);
+      continue;
+    }
+
+    if (
+      definition.type === "attribute-partial" ||
+      definition.type === "attribute-partial-static"
+    ) {
+      partialMarkers.set(definition.marker, definition);
       continue;
     }
 
@@ -104,15 +240,30 @@ export function locateTemplateParts(fragment, partDefinitions) {
     for (const attribute of Array.from(currentElement.attributes)) {
       const definition = attributeMarkers.get(attribute.value);
 
-      if (!definition) {
+      if (definition) {
+        currentElement.removeAttribute(attribute.name);
+        partMap[definition.index] = {
+          ...definition,
+          element: currentElement,
+        };
         continue;
       }
 
-      currentElement.removeAttribute(attribute.name);
-      partMap[definition.index] = {
-        ...definition,
-        element: currentElement,
-      };
+      // Interpolação parcial: o marcador é uma substring do valor do
+      // atributo. Prefixo e sufixo são extraídos do valor real parseado.
+      for (const [marker, partialDefinition] of partialMarkers) {
+        if (!attribute.value.includes(marker)) {
+          continue;
+        }
+
+        const markerAt = attribute.value.indexOf(marker);
+        partMap[partialDefinition.index] = {
+          ...partialDefinition,
+          element: currentElement,
+          prefix: attribute.value.slice(0, markerAt),
+          suffix: attribute.value.slice(markerAt + marker.length),
+        };
+      }
     }
 
     currentElement = elementWalker.nextNode();

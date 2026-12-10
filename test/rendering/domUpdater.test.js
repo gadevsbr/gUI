@@ -9,6 +9,18 @@ import {
   setDomUpdateHook,
 } from "../../gui/rendering/domUpdater.js";
 
+// Espiona describeActiveExecution para provar que o caminho quente não o
+// chama quando não há ninguém observando as atualizações de DOM.
+const describeActiveExecutionSpy = vi.hoisted(() => vi.fn(() => null));
+
+vi.mock("../../gui/reactivity/dependencyGraph.js", async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    describeActiveExecution: describeActiveExecutionSpy,
+  };
+});
+
 // Helper: cria container com anchor
 function makeContainer() {
   const div = document.createElement("div");
@@ -21,6 +33,7 @@ function makeContainer() {
 afterEach(() => {
   document.body.innerHTML = "";
   setDomUpdateHook(null);
+  describeActiveExecutionSpy.mockClear();
 });
 
 describe("setTextContent()", () => {
@@ -192,6 +205,75 @@ describe("removeNodes()", () => {
   it("ignora nós que não estão no DOM (sem parentNode)", () => {
     const orphan = document.createElement("span");
     expect(() => removeNodes([orphan])).not.toThrow();
+  });
+});
+
+describe("instrumentação lazy (sem hook nem subscriber)", () => {
+  it("removeNodes não chama getBoundingClientRect quando ninguém observa", () => {
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    const div = document.createElement("div");
+    const span = document.createElement("span");
+    div.appendChild(span);
+    document.body.appendChild(div);
+
+    removeNodes([span]);
+
+    expect(div.contains(span)).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("removeNodes chama getBoundingClientRect quando há subscriber ativo", () => {
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    const div = document.createElement("div");
+    const span = document.createElement("span");
+    div.appendChild(span);
+    document.body.appendChild(div);
+
+    const unsub = subscribeDomUpdates(() => {});
+    removeNodes([span]);
+    unsub();
+
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("setTextContent/setAttributeValue não descrevem a execução ativa sem observador", () => {
+    const node = document.createTextNode("a");
+    setTextContent(node, "b");
+
+    const el = document.createElement("div");
+    setAttributeValue(el, "data-x", "1");
+
+    expect(node.data).toBe("b");
+    expect(el.getAttribute("data-x")).toBe("1");
+    expect(describeActiveExecutionSpy).not.toHaveBeenCalled();
+  });
+
+  it("com subscriber ativo, describeActiveExecution volta a ser chamado", () => {
+    const unsub = subscribeDomUpdates(() => {});
+    const node = document.createTextNode("a");
+    setTextContent(node, "b");
+    unsub();
+
+    expect(describeActiveExecutionSpy).toHaveBeenCalled();
+  });
+
+  it("com subscriber ativo, os eventos continuam com rect e origin", () => {
+    const events = [];
+    const unsub = subscribeDomUpdates((e) => events.push(e));
+    const div = document.createElement("div");
+    const span = document.createElement("span");
+    div.appendChild(span);
+    document.body.appendChild(div);
+
+    removeNodes([span]);
+    unsub();
+
+    const removeEvents = events.filter((e) => e.type === "structure" && e.action === "remove");
+    expect(removeEvents).toHaveLength(1);
+    expect("rect" in removeEvents[0]).toBe(true);
+    expect("origin" in removeEvents[0]).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
 import { createQueue } from "../utils/queue.js";
+import { notifySubscriberError } from "../reactivity/dependencyGraph.js";
 
 const queue = createQueue();
 let scheduled = false;
@@ -41,7 +42,17 @@ export function flushJobs() {
       const batch = queue.drain();
 
       for (const job of batch) {
-        job();
+        try {
+          job();
+        } catch (error) {
+          // Uma exceção num subscriber não pode cancelar o restante do lote:
+          // o erro é reportado e o flush continua com os próximos jobs.
+          console.error(
+            `[gUI] Erro no subscriber "${job.node?.label ?? job.node?.id ?? "unknown"}":`,
+            error,
+          );
+          notifySubscriberError(job.node ?? null, error);
+        }
       }
     }
   } finally {

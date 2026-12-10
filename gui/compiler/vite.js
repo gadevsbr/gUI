@@ -21,7 +21,7 @@ export function guiVitePlugin(options = {}) {
 
       return {
         code: result.code,
-        map: null,
+        map: result.map,
       };
     },
   };

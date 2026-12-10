@@ -61,12 +61,12 @@ export interface Resource<T> {
 
 export function createResource<T, S = unknown>(
   source: S | (() => S) | Signal<S> | Computed<S>,
-  fetcher: (source: S) => Promise<T>,
+  fetcher: (source: S, options?: { signal: AbortSignal }) => Promise<T>,
   options?: { initialValue?: T }
 ): Resource<T>;
 
 export function createResource<T>(
-  fetcher: () => Promise<T>,
+  fetcher: (source: undefined, options?: { signal: AbortSignal }) => Promise<T>,
   options?: { initialValue?: T }
 ): Resource<T>;
 
@@ -185,6 +185,11 @@ export declare function Show<T>(options: {
   when: T | Signal<T> | Computed<T> | (() => T);
   children: ((value: T) => unknown) | unknown;
   fallback?: ((value: T) => unknown) | unknown;
+}): () => unknown;
+
+export declare function ErrorBoundary(options: {
+  fallback?: ((error: unknown) => unknown) | unknown;
+  children: (() => unknown) | unknown;
 }): () => unknown;
 
 export declare function Match<T>(options: MatchCase<T>): MatchCase<T>;

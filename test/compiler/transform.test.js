@@ -101,4 +101,146 @@ html\`<div>\${ \`;
       expect(e.message).toMatch(/   \| {14}\^/); // Ponteiro na coluna!
     }
   });
+
+  it("não wrapa await aninhado dentro de parênteses", () => {
+    const code = "html`<div>${Promise.resolve(await fetchVal())}</div>`";
+    const result = compile(code);
+    expect(result.code).toBe(code); // embrulhar geraria await numa arrow síncrona
+  });
+
+  it("distingue regex de divisão dentro da expressão", () => {
+    const regex = "html`<p>${/a\\/b/.test(x)}</p>`";
+    const regexResult = compile(regex);
+    expect(regexResult.code).toBe("html`<p>${() => (/a\\/b/.test(x))}</p>`");
+
+    const division = "html`<p>${a / b}</p>`";
+    const divisionResult = compile(division);
+    expect(divisionResult.code).toBe("html`<p>${() => (a / b)}</p>`");
+  });
+
+  it("lida com template literal com ${} escapado dentro da expressão", () => {
+    const code = "html`<p>${`a\\${b}c`}</p>`";
+    const result = compile(code);
+    expect(result.code).toBe("html`<p>${() => (`a\\${b}c`)}</p>`");
+  });
+
+  it("lida com comentário contendo backtick dentro da expressão", () => {
+    const code = "html`<p>${/* ` */ 1}</p>`";
+    const result = compile(code);
+    expect(result.code).toBe("html`<p>${() => (/* ` */ 1)}</p>`");
+  });
+
+  it("não toca em `html` usado como identificador fora de template", () => {
+    const code = "const x = html;\nconst y = someHtml`not a tag`;";
+    const result = compile(code);
+    expect(result.code).toBe(code);
+    expect(result.changed).toBe(false);
+  });
+});
+
+describe("transformGuiTemplates source maps", () => {
+  const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+  function decodeVlq(str, index) {
+    let result = 0;
+    let shift = 0;
+    let digit;
+
+    do {
+      digit = BASE64.indexOf(str[index]);
+      index += 1;
+      result += (digit & 31) << shift;
+      shift += 5;
+    } while (digit & 32);
+
+    const negative = result & 1;
+    result >>= 1;
+    return { value: negative ? -result : result, next: index };
+  }
+
+  function decodeMappings(mappings) {
+    const lines = mappings.split(";");
+    let prevSource = 0;
+    let prevLine = 0;
+    let prevCol = 0;
+
+    return lines.map((lineStr) => {
+      const segments = [];
+      let prevGenCol = 0;
+
+      if (!lineStr) {
+        return segments;
+      }
+
+      for (const segment of lineStr.split(",")) {
+        let index = 0;
+        const fields = [];
+
+        while (index < segment.length) {
+          const decoded = decodeVlq(segment, index);
+          fields.push(decoded.value);
+          index = decoded.next;
+        }
+
+        prevGenCol += fields[0];
+        prevSource += fields[1];
+        prevLine += fields[2];
+        prevCol += fields[3];
+        segments.push({ genCol: prevGenCol, source: prevSource, line: prevLine, col: prevCol });
+      }
+
+      return segments;
+    });
+  }
+
+  it("retorna map null quando nada mudou", () => {
+    const result = compile("const a = 1;");
+    expect(result.changed).toBe(false);
+    expect(result.map).toBeNull();
+  });
+
+  it("gera mapa v3 com sources e mappings quando transforma", () => {
+    const result = compile("html`<span>${count.value}</span>`");
+    expect(result.changed).toBe(true);
+    expect(result.map).not.toBeNull();
+    expect(result.map.version).toBe(3);
+    expect(result.map.names).toEqual([]);
+    expect(typeof result.map.mappings).toBe("string");
+    expect(result.map.mappings.length).toBeGreaterThan(0);
+  });
+
+  it("mapeia a expressão transformada de volta para a posição original", () => {
+    const source = "const el = html`<span>${count.value}</span>`;";
+    const result = compile(source);
+    const segments = decodeMappings(result.map.mappings)[0];
+
+    // `count` começa na coluna 24 no original e na 31 no gerado (após `() => (`).
+    const countSegment = segments.find((segment) => segment.genCol === 31);
+    expect(countSegment).toBeDefined();
+    expect(countSegment.line).toBe(0);
+    expect(countSegment.col).toBe(24);
+
+    // O `}` de fechamento: coluna 35 no original, 43 no gerado.
+    const closeSegment = segments.find((segment) => segment.genCol === 43);
+    expect(closeSegment).toBeDefined();
+    expect(closeSegment.col).toBe(35);
+  });
+
+  it("usa o id como sources quando informado", () => {
+    const result = transformGuiTemplates("html`<p>${x}</p>`", { id: "src/app.js" });
+    expect(result.map.sources).toEqual(["src/app.js"]);
+  });
+
+  it("mapeia corretamente expressões aninhadas", () => {
+    const source = "html`<div>${html`<span>${x}</span>`}</div>`";
+    const result = compile(source);
+    const segments = decodeMappings(result.map.mappings)[0];
+
+    // `x` no original está na coluna 24; no gerado, após os dois wrappers.
+    const originalX = source.indexOf("x", source.indexOf("span"));
+    const generatedX = result.code.indexOf("x", result.code.indexOf("span"));
+    const xSegment = segments.find((segment) => segment.genCol === generatedX);
+    expect(xSegment).toBeDefined();
+    expect(xSegment.col).toBe(originalX);
+  });
 });

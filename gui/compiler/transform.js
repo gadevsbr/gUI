@@ -1,4 +1,5 @@
 import { readAttributeContext } from "../rendering/templateCompiler.js";
+import { buildSourceMap } from "./sourcemap.js";
 
 const DEFAULT_TAGS = ["html"];
 const PREFIX_KEYWORDS = new Set([
@@ -176,6 +177,7 @@ function consumeRegexLiteral(source, start, id) {
 function consumeTemplateLiteral(source, start, id, collect = false) {
   const quasis = collect ? [] : null;
   const expressions = collect ? [] : null;
+  const expressionRanges = collect ? [] : null;
   let chunkStart = start + 1;
   let index = start + 1;
 
@@ -196,6 +198,7 @@ function consumeTemplateLiteral(source, start, id, collect = false) {
         end: index + 1,
         quasis,
         expressions,
+        expressionRanges,
       };
     }
 
@@ -208,6 +211,8 @@ function consumeTemplateLiteral(source, start, id, collect = false) {
 
       if (collect) {
         expressions.push(expression.code);
+        // `end - 1` é a posição do `}` que fecha a expressão.
+        expressionRanges.push({ start: index + 2, end: expression.end - 1 });
       }
 
       index = expression.end;
@@ -569,11 +574,13 @@ function hasTopLevelSequence(source, sequence) {
   return false;
 }
 
-function hasTopLevelKeyword(source, keyword) {
+// Procura a palavra-chave em qualquer profundidade da expressão, ignorando
+// strings, templates, regex e comentários. `await`/`yield` aninhados (ex.:
+// dentro de `Promise.resolve(await x)`) também bloqueiam o wrap: embrulhar
+// a expressão numa arrow síncrona geraria código inválido. Não embrulhar é
+// sempre seguro — a expressão só avalia uma vez, sem reatividade automática.
+function hasKeyword(source, keyword) {
   let index = 0;
-  let braceDepth = 0;
-  let bracketDepth = 0;
-  let parenDepth = 0;
   let previousTokenType = "prefix";
 
   while (index < source.length) {
@@ -617,7 +624,7 @@ function hasTopLevelKeyword(source, keyword) {
       const end = consumeIdentifier(source, index);
       const word = source.slice(index, end);
 
-      if (braceDepth === 0 && bracketDepth === 0 && parenDepth === 0 && word === keyword) {
+      if (word === keyword) {
         return true;
       }
 
@@ -629,48 +636,6 @@ function hasTopLevelKeyword(source, keyword) {
     if (isDigit(char)) {
       index = consumeNumberLiteral(source, index);
       previousTokenType = "value";
-      continue;
-    }
-
-    if (char === "{") {
-      braceDepth += 1;
-      previousTokenType = "prefix";
-      index += 1;
-      continue;
-    }
-
-    if (char === "}") {
-      braceDepth -= 1;
-      previousTokenType = "value";
-      index += 1;
-      continue;
-    }
-
-    if (char === "[") {
-      bracketDepth += 1;
-      previousTokenType = "prefix";
-      index += 1;
-      continue;
-    }
-
-    if (char === "]") {
-      bracketDepth -= 1;
-      previousTokenType = "value";
-      index += 1;
-      continue;
-    }
-
-    if (char === "(") {
-      parenDepth += 1;
-      previousTokenType = "prefix";
-      index += 1;
-      continue;
-    }
-
-    if (char === ")") {
-      parenDepth -= 1;
-      previousTokenType = "value";
-      index += 1;
       continue;
     }
 
@@ -717,7 +682,7 @@ function shouldWrapExpression(source, attributeName) {
   }
 
   for (const keyword of WRAP_BLOCKING_KEYWORDS) {
-    if (hasTopLevelKeyword(trimmed, keyword)) {
+    if (hasKeyword(trimmed, keyword)) {
       return false;
     }
   }
@@ -728,6 +693,7 @@ function shouldWrapExpression(source, attributeName) {
 function transformTemplateLiteral(template, options) {
   let code = "`";
   let changed = false;
+  const edits = [];
 
   for (let index = 0; index < template.quasis.length; index += 1) {
     const quasi = template.quasis[index];
@@ -738,14 +704,27 @@ function transformTemplateLiteral(template, options) {
     }
 
     const originalExpression = template.expressions[index];
+    const range = template.expressionRanges[index];
     const nested = transformGuiTemplates(originalExpression, options);
     const attributeName = readAttributeContext(quasi);
-    const expressionSource = shouldWrapExpression(nested.code, attributeName)
+    const shouldWrap = shouldWrapExpression(nested.code, attributeName);
+    const expressionSource = shouldWrap
       ? `() => (${nested.code})`
       : nested.code;
 
     if (nested.changed || expressionSource !== originalExpression) {
       changed = true;
+    }
+
+    // Edições do transform aninhado, deslocadas para as coordenadas do
+    // arquivo original, mais as inserções do wrapper desta expressão.
+    for (const edit of nested.edits) {
+      edits.push({ offset: edit.offset + range.start, length: edit.length });
+    }
+
+    if (shouldWrap) {
+      edits.push({ offset: range.start, length: "() => (".length });
+      edits.push({ offset: range.end, length: ")".length });
     }
 
     code += `\${${expressionSource}}`;
@@ -756,6 +735,7 @@ function transformTemplateLiteral(template, options) {
   return {
     code,
     changed,
+    edits,
   };
 }
 
@@ -764,6 +744,7 @@ export function transformGuiTemplates(source, options = {}) {
   let cursor = 0;
   let code = "";
   let changed = false;
+  const edits = [];
 
   while (cursor < source.length) {
     const match = findNextTaggedTemplate(source, cursor, tags, options.id);
@@ -780,11 +761,14 @@ export function transformGuiTemplates(source, options = {}) {
 
     code += transformed.code;
     changed = changed || transformed.changed;
+    edits.push(...transformed.edits);
     cursor = template.end;
   }
 
   return {
     code: changed ? code : source,
     changed,
+    edits,
+    map: changed ? buildSourceMap(source, edits, options.id) : null,
   };
 }

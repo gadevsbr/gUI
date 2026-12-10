@@ -13,6 +13,7 @@ export { computed } from "./reactivity/computed.js";
 export { effect } from "./reactivity/effect.js";
 export { html, isTemplateResult } from "./rendering/html.js";
 export { Match, Show, Switch } from "./rendering/controlFlow.js";
+export { ErrorBoundary } from "./rendering/errorBoundary.js";
 export { list } from "./rendering/list.js";
 export { Portal } from "./rendering/portal.js";
 export { setDomUpdateHook, subscribeDomUpdates } from "./rendering/domUpdater.js";
