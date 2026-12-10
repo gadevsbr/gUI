@@ -1,9 +1,87 @@
 import { describe, it, expect } from "vitest";
 import {
   readAttributeContext,
+  scanAttributeContext,
   compileTemplate,
   locateTemplateParts,
 } from "../../gui/rendering/templateCompiler.js";
+
+describe("scanAttributeContext()", () => {
+  it("retorna null fora de uma tag", () => {
+    expect(scanAttributeContext("some text before ")).toBeNull();
+    expect(scanAttributeContext("<div>text")).toBeNull();
+  });
+
+  it("detecta atributo completo (nome=) como não-parcial", () => {
+    expect(scanAttributeContext("<div class=")).toEqual({
+      name: "class",
+      partial: false,
+      prefix: "",
+      quote: null,
+    });
+    expect(scanAttributeContext("<div class=\"")).toEqual({
+      name: "class",
+      partial: false,
+      prefix: "",
+      quote: '"',
+    });
+  });
+
+  it("detecta interpolação dentro de valor citado como parcial", () => {
+    expect(scanAttributeContext("<div class=\"btn ")).toEqual({
+      name: "class",
+      partial: true,
+      prefix: "btn ",
+      quote: '"',
+    });
+    expect(scanAttributeContext("<div class='btn ")).toEqual({
+      name: "class",
+      partial: true,
+      prefix: "btn ",
+      quote: "'",
+    });
+    expect(scanAttributeContext("<div class=\"")).toEqual({
+      name: "class",
+      partial: false,
+      prefix: "",
+      quote: '"',
+    });
+  });
+
+  it("ignora > dentro de valor de atributo citado", () => {
+    expect(scanAttributeContext("<div title=\"a>b\" class=\"btn ")).toEqual({
+      name: "class",
+      partial: true,
+      prefix: "btn ",
+      quote: '"',
+    });
+    expect(scanAttributeContext("<div title=\"a>b\" class=")).toEqual({
+      name: "class",
+      partial: false,
+      prefix: "",
+      quote: null,
+    });
+  });
+
+  it("não confunde apóstrofo no texto com aspa de atributo", () => {
+    expect(scanAttributeContext("<p>It's a test</p><div class=\"btn ")).toEqual({
+      name: "class",
+      partial: true,
+      prefix: "btn ",
+      quote: '"',
+    });
+    expect(scanAttributeContext("It's <div class=")).toEqual({
+      name: "class",
+      partial: false,
+      prefix: "",
+      quote: null,
+    });
+  });
+
+  it("retorna null entre atributos completos dentro da tag", () => {
+    expect(scanAttributeContext("<div id=\"x\" ")).toBeNull();
+  });
+});
 
 describe("readAttributeContext()", () => {
   it("retorna null quando não está dentro de uma tag HTML", () => {

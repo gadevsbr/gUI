@@ -115,6 +115,7 @@ export function createOwner(label = "owner") {
     contexts: new Map(),
     disposables: new Set(),
     disposed: false,
+    errorBoundary: null,
   };
 
   if (parent) {
@@ -122,6 +123,45 @@ export function createOwner(label = "owner") {
   }
 
   return owner;
+}
+
+/**
+ * Registra um error boundary no owner informado. Quando um subscriber criado
+ * sob esse owner (ou sob um descendente dele) lançar durante o flush, o
+ * scheduler aciona o boundary mais próximo na cadeia de owners.
+ * Retorna uma função para remover o registro.
+ */
+export function registerErrorBoundary(owner, record) {
+  if (!owner || !record || typeof record.activate !== "function") {
+    return () => {};
+  }
+
+  owner.errorBoundary = record;
+
+  return () => {
+    if (owner.errorBoundary === record) {
+      owner.errorBoundary = null;
+    }
+  };
+}
+
+/**
+ * Sobe a cadeia de owners do subscriber que falhou procurando um error
+ * boundary. Retorna true quando algum boundary assumiu o erro.
+ */
+export function notifySubscriberError(node, error) {
+  let owner = node?.owner ?? null;
+
+  while (owner) {
+    if (owner.errorBoundary) {
+      owner.errorBoundary.activate(error);
+      return true;
+    }
+
+    owner = owner.parent;
+  }
+
+  return false;
 }
 
 export function withOwner(owner, callback) {
@@ -282,6 +322,7 @@ export function createSubscriberNode(kind, run, label) {
   };
 
   node.job = () => flushSubscriber(node);
+  node.job.node = node;
   return node;
 }
 

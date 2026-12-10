@@ -4,6 +4,30 @@ All notable changes to gUI will be documented in this file.
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-10
+
+### Fixed
+
+- **`createResource` race condition**: stale fetches can no longer overwrite newer results. Each refetch gets a sequence number (stale resolutions and errors are ignored, `loading` is only cleared by the latest request) and an `AbortController` — the previous fetch is aborted on refetch, and a pending fetch is cancelled when the source changes or the owner is disposed. The fetcher now receives `{ signal }` as its second argument.
+- **Flush shielding**: an effect that throws no longer cancels the rest of the flush. Each job is wrapped in try/catch, the error is reported with the subscriber label via `console.error`, and the batch continues. Failed effects can recover on the next update.
+- **DOM instrumentation is now lazy**: with no `setDomUpdateHook` listener and no inspector subscribers, `emit()` returns before building the event object or calling `describeActiveExecution()`, and `removeNodes` no longer calls `getBoundingClientRect()` per removed node. Instrumentation only costs when it is actually active.
+- **Template attribute interpolation**: partial attribute values now work — `class="btn ${...}"` is reactive in v1. The parser uses a quote-aware scanner that ignores `<`/`>` inside quoted attribute values, and an apostrophe in text (e.g. `It's`) can no longer open a phantom attribute value. A second interpolation in the same attribute value is resolved once as static text with a clear warning instead of silently breaking. Interpolations that cannot be located (e.g. inside a comment or `<script>`/`<style>`) now warn loudly instead of silently disappearing.
+
+### Added
+
+- **`ErrorBoundary({ fallback, children })`**: a minimal error boundary for templates. If rendering the children throws synchronously, or an effect inside the subtree throws during the flush, the subtree is disposed and `fallback` renders instead. `fallback` can be a static value or a function that receives the error.
+- **Compiler source maps**: the Vite plugin now returns a real source map (`map` instead of `null`), built with a dependency-free VLQ encoder. The transform only inserts `() => (` and `)`, so each generated line maps to the same original line. The compiler also stops wrapping expressions that use `await`/`yield` at any depth (e.g. `Promise.resolve(await x)`), which would have generated invalid code in a sync arrow.
+- **Comparative benchmark**: `benchmark/compare.mjs` (`npm run benchmark:compare`) runs the same 3 scenarios (text burst, keyed reorder, scoped disposal) for gUI, SolidJS 1.9, React 18 and Vue 3 in Node + happy-dom, with MutationObserver write counts and honest methodology notes in `benchmark/README.md` and raw numbers in `benchmark/results.json`. Compared frameworks are devDependencies of the benchmark only.
+
+### Changed
+
+- **README documents known limitations**: router singleton, `defineElement` losing state when its node moves in the DOM, template attribute interpolation limits (v1), no SSR/hydration, and errors outside an `ErrorBoundary` being only logged.
+- Expanded compiler test coverage (`test/compiler/transform.test.js`): regex vs. division, nested templates, escaped `${}`, comments containing backticks, `html` used as a bare identifier, `await` at any depth, and source-map position assertions with a VLQ decoder.
+
+### Out of scope (deliberate)
+
+- **SSR and hydration** remain long-term roadmap items, only with real demand — not in this release.
+
 ## 1.2.5 - 2026-04-11
 
 ### Added

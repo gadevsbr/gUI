@@ -1,6 +1,6 @@
 {
   "name": "@bragamateus/gui",
-  "version": "1.2.5",
+  "version": "1.3.0",
   "description": "Minimal performance-first UI runtime with fine-grained reactivity and direct DOM bindings.",
   "license": "MIT",
   "author": "Mateus Braga",
@@ -70,13 +70,18 @@
     "postpack": "node scripts/swap-readme.mjs restore",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "benchmark:compare": "NODE_ENV=production node --conditions=browser benchmark/compare.mjs"
   },
   "devDependencies": {
     "@codecov/vite-plugin": "^1.9.1",
     "@vitest/coverage-v8": "^4.1.3",
     "happy-dom": "^20.8.9",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "solid-js": "^1.9.20",
     "vite": "^6.4.2",
-    "vitest": "^4.1.3"
+    "vitest": "^4.1.3",
+    "vue": "^3.5.47"
   }
 }

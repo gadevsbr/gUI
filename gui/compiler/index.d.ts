@@ -5,9 +5,17 @@ export interface GuiTemplateCompilerOptions {
   id?: string;
 }
 
+export interface SourceMap {
+  version: 3;
+  sources: string[];
+  names: string[];
+  mappings: string;
+}
+
 export interface GuiTemplateTransformResult {
   code: string;
   changed: boolean;
+  map: SourceMap | null;
 }
 
 export declare function transformGuiTemplates(
@@ -18,7 +26,7 @@ export declare function transformGuiTemplates(
 export declare function guiVitePlugin(options?: GuiTemplateCompilerOptions): {
   name: string;
   enforce: "pre";
-  transform(source: string, id: string): null | { code: string; map: null };
+  transform(source: string, id: string): null | { code: string; map: SourceMap | null };
 };
 
 export declare function guiEsbuildPlugin(options?: GuiTemplateCompilerOptions): {

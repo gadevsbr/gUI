@@ -36,7 +36,7 @@ This makes gUI especially useful for:
 - Async state: `createResource()`
 - Tagged-template rendering: `html()` and `isTemplateResult()`
 - Keyed structural rendering: `list()`
-- Control flow: `Show()`, `Match()`, `Switch()`, `Portal()`
+- Control flow: `Show()`, `Match()`, `Switch()`, `Portal()`, `ErrorBoundary()`
 - Context and props: `createContext()`, `provideContext()`, `useContext()`, `mergeProps()`, `splitProps()`
 - Form helpers: `on()`
 - Native router: `Router()`, `Route()`, `useRouter()`, `push()`, `replace()`
@@ -327,6 +327,8 @@ The inspector and hooks expose exact DOM writes, structure changes, source label
 - `Show({ when, children, fallback })`
 - `Match({ when, children })`
 - `Switch(cases, fallback)`
+- `ErrorBoundary({ fallback, children })`
+  Renders `children` and, if rendering or an effect inside the subtree throws, discards the subtree and renders `fallback` instead. `fallback` can be a static value or a function that receives the error.
 - `Portal(target, children, { label? })`
 - `mount(target, value)`
 - `createApp(target, component)`
@@ -376,6 +378,16 @@ gUI is optimized around a simple rule: state changes should trigger only the wor
 - text and attribute bindings patch real DOM nodes in place
 - keyed list changes move existing nodes instead of rebuilding rows
 - disposed dynamic branches release nested effects and listeners before removal
+
+## Known limitations
+
+Honest limits of the current version — documented so they are not discovered by surprise:
+
+- **Router is a singleton.** One router per page, no query strings, no nested routes, no lazy loading, no scroll restoration.
+- **`defineElement` loses state when its node moves in the DOM.** Moving the node triggers `disconnectedCallback` + `connectedCallback`, which re-runs `setup()` from scratch.
+- **Template attribute interpolation (v1).** One reactive interpolation per attribute value (`class="btn ${...}"` works; `class="${a} ${b}"` resolves the second interpolation once as static text and warns). Attribute values must be quoted — unquoted partial values (`class=btn${...}`) are not supported and warn at render time. A `>` inside an attribute value is handled; an interpolation inside a comment or `<script>`/`<style>` content is not rendered and warns.
+- **No SSR or hydration.** The runtime is client-side only; SSR and selective hydration are long-term roadmap items, not current features.
+- **Errors outside an `ErrorBoundary` are only logged.** An effect that throws outside a boundary is reported on the console and the flush continues, but the failed binding keeps its previous value.
 
 ## Why not SolidJS or Preact Signals?
 

@@ -11,8 +11,9 @@ gUI is building toward being the most capable reactive runtime for **zero-build 
 - A repeatable browser perf harness for text bursts, keyed reorders, and subtree cleanup cycles.
 - Compile-assisted templates with Vite/esbuild integration for automatic expression capture.
 - Official visual inspector with exact DOM overlays, runtime timeline, and source-aware DOM events.
-- Comprehensive unit test suite (180+ tests) using Vitest and `happy-dom`.
+- Comprehensive unit test suite (270+ tests) using Vitest and `happy-dom`.
 - Full docs site, playground, and benchmark harness — all built in gUI itself.
+- Robustness release 1.3.0: `createResource` race fixed (sequence guard + AbortController), flush shielding (one failing effect no longer cancels the batch), lazy DOM instrumentation, partial attribute interpolation, compiler source maps, minimal `ErrorBoundary`, documented known limitations, and a comparative benchmark against SolidJS, React 18 and Vue 3.
 
 ## Near-Term — Zero-Build Ergonomics and Devtools
 

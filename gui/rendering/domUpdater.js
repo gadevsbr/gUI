@@ -34,7 +34,18 @@ export function subscribeDomUpdates(listener) {
   };
 }
 
+function hasInstrumentation() {
+  return domUpdateHook !== null || domUpdateSubscribers.size > 0;
+}
+
 function emit(payload) {
+  // Sem hook nem subscribers, não há quem observe o evento: retornar antes
+  // de montar o objeto (e antes de descrever a execução ativa) mantém o
+  // caminho quente livre do custo da instrumentação.
+  if (!hasInstrumentation()) {
+    return;
+  }
+
   const event = {
     timestamp:
       typeof performance !== "undefined" && typeof performance.now === "function"
@@ -215,7 +226,9 @@ export function removeNodes(nodes) {
       continue;
     }
 
-    const rect = captureRect(node);
+    // getBoundingClientRect() força reflow: só medir quando alguém estiver
+    // observando as atualizações de DOM (inspector/hook ativo).
+    const rect = hasInstrumentation() ? captureRect(node) : null;
     node.parentNode.removeChild(node);
     emit({
       type: "structure",
