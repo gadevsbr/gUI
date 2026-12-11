@@ -453,12 +453,150 @@ async function profileDisposal() {
 }
 
 // ---------------------------------------------------------------------------
+// Cenário addRemoveOne (gUI) — criação/destruição de 1 registro por ciclo
+// ---------------------------------------------------------------------------
+async function profileAddRemove() {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const rows = gui.signal(createRows(240));
+  const visibleRows = gui.computed(() => rows.value.slice(0, 10));
+  const app = gui.createApp(
+    container,
+    () =>
+      gui.html`<ul>
+        ${gui.list(visibleRows, "id", (item, index) =>
+          gui.html`<li>
+            <span>${() => index.value + 1}</span>
+            <span>${() => item.value.label}</span>
+            <strong>${() => item.value.value}</strong>
+          </li>`,
+        )}
+      </ul>`,
+  );
+  await tick();
+
+  const newRow = { id: "row-241", label: "Row 241", value: 723 };
+  const N = Number(process.env.ADDREMOVE_N ?? 1500);
+
+  // Aquecimento.
+  for (let index = 0; index < 20; index += 1) {
+    rows.value = [...rows.value.slice(0, 5), newRow, ...rows.value.slice(5)];
+    await tick();
+    rows.value = rows.value.filter((row) => row.id !== "row-241");
+    await tick();
+  }
+
+  const syncTimes = [];
+  const flushTimes = [];
+  for (let index = 0; index < N; index += 1) {
+    let t0 = performance.now();
+    rows.value = [...rows.value.slice(0, 5), newRow, ...rows.value.slice(5)];
+    let t1 = performance.now();
+    await tick();
+    let t2 = performance.now();
+    const ok1 = container.querySelectorAll("li")[5]?.textContent.includes("Row 241");
+    rows.value = rows.value.filter((row) => row.id !== "row-241");
+    let t3 = performance.now();
+    await tick();
+    let t4 = performance.now();
+    const ok2 = ![...container.querySelectorAll("li")].some((li) =>
+      li.textContent.includes("Row 241"),
+    );
+    if (!ok1 || !ok2) {
+      throw new Error("estado do DOM inesperado durante o profiling de add/remove");
+    }
+    syncTimes.push((t1 - t0) + (t3 - t2));
+    flushTimes.push((t2 - t1) + (t4 - t3));
+  }
+  console.log(`  por ciclo add+remove (mediana de ${N}, awaits mínimos):`);
+  console.log(`    escrita síncrona (signal + invalidação): ${fmt(median(syncTimes))}`);
+  console.log(`    espera do flush: ${fmt(median(flushTimes))}`);
+  console.log(`    total por ciclo: ${fmt(median(syncTimes) + median(flushTimes))}`);
+
+  app.unmount();
+  container.remove();
+}
+
+// ---------------------------------------------------------------------------
+// Cenário filterToggle (gUI) — 5 registros saem + 5 entram por toggle
+// ---------------------------------------------------------------------------
+async function profileFilter() {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const rows = gui.signal(createRows(240));
+  const showAll = gui.signal(true);
+  const visibleRows = gui.computed(() =>
+    showAll.value
+      ? rows.value.slice(0, 10)
+      : rows.value.filter((row) => row.value % 2 === 0).slice(0, 10),
+  );
+  const app = gui.createApp(
+    container,
+    () =>
+      gui.html`<ul>
+        ${gui.list(visibleRows, "id", (item, index) =>
+          gui.html`<li>
+            <span>${() => index.value + 1}</span>
+            <span>${() => item.value.label}</span>
+            <strong>${() => item.value.value}</strong>
+          </li>`,
+        )}
+      </ul>`,
+  );
+  await tick();
+
+  const N = Number(process.env.FILTER_N ?? 1500);
+
+  // Aquecimento.
+  for (let index = 0; index < 20; index += 1) {
+    showAll.value = false;
+    await tick();
+    showAll.value = true;
+    await tick();
+  }
+
+  const syncTimes = [];
+  const flushTimes = [];
+  for (let index = 0; index < N; index += 1) {
+    // Cada ciclo termina com showAll=true, então o primeiro item após
+    // false é sempre "Row 2" e após true é sempre "Row 1".
+    let t0 = performance.now();
+    showAll.value = false;
+    let t1 = performance.now();
+    await tick();
+    let t2 = performance.now();
+    const ok1 = container.querySelector("li")?.textContent.includes("Row 2");
+    showAll.value = true;
+    let t3 = performance.now();
+    await tick();
+    let t4 = performance.now();
+    const ok2 = container.querySelector("li")?.textContent.includes("Row 1");
+    if (!ok1 || !ok2) {
+      throw new Error("estado do DOM inesperado durante o profiling de filter");
+    }
+    syncTimes.push((t1 - t0) + (t3 - t2));
+    flushTimes.push((t2 - t1) + (t4 - t3));
+  }
+  console.log(`  por ciclo filter on+off (mediana de ${N}, awaits mínimos):`);
+  console.log(`    escrita síncrona (signal + invalidação): ${fmt(median(syncTimes))}`);
+  console.log(`    espera do flush: ${fmt(median(flushTimes))}`);
+  console.log(`    total por ciclo: ${fmt(median(syncTimes) + median(flushTimes))}`);
+
+  app.unmount();
+  container.remove();
+}
+
+// ---------------------------------------------------------------------------
 console.log(`== profile: ${SCENARIO} (Node ${process.version}, happy-dom) ==`);
 await measureAwaitCost();
 if (SCENARIO === "reorder") {
   await profileReorder();
 } else if (SCENARIO === "disposal") {
   await profileDisposal();
+} else if (SCENARIO === "addremove") {
+  await profileAddRemove();
+} else if (SCENARIO === "filter") {
+  await profileFilter();
 } else {
-  throw new Error(`SCENARIO desconhecido: ${SCENARIO} (use reorder ou disposal)`);
+  throw new Error(`SCENARIO desconhecido: ${SCENARIO} (use reorder, disposal, addremove ou filter)`);
 }

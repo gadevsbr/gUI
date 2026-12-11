@@ -1,13 +1,21 @@
 import { createQueue } from "../utils/queue.js";
-import { notifySubscriberError } from "../reactivity/dependencyGraph.js";
+import {
+  flushSubscriber,
+  notifySubscriberError,
+} from "../reactivity/dependencyGraph.js";
 
 const queue = createQueue();
 let scheduled = false;
 let flushing = false;
 let batchDepth = 0;
 
-export function scheduleJob(job) {
-  if (!queue.add(job)) {
+// A fila guarda nós subscriber (não closures): cada nó é agendado no
+// máximo uma vez por flush (o Set da fila dedupa por identidade, como
+// antes com `node.job`). O scheduler executa o nó com flushSubscriber.
+// O import circular com dependencyGraph (que importa scheduleJob daqui) já
+// existia via notifySubscriberError e só é usado em tempo de execução.
+export function scheduleJob(node) {
+  if (!queue.add(node)) {
     return;
   }
 
@@ -41,17 +49,17 @@ export function flushJobs() {
     while (queue.size > 0) {
       const batch = queue.drain();
 
-      for (const job of batch) {
+      for (const node of batch) {
         try {
-          job();
+          flushSubscriber(node);
         } catch (error) {
           // Uma exceção num subscriber não pode cancelar o restante do lote:
           // o erro é reportado e o flush continua com os próximos jobs.
           console.error(
-            `[gUI] Erro no subscriber "${job.node?.label ?? job.node?.id ?? "unknown"}":`,
+            `[gUI] Erro no subscriber "${node?.label ?? node?.id ?? "unknown"}":`,
             error,
           );
-          notifySubscriberError(job.node ?? null, error);
+          notifySubscriberError(node ?? null, error);
         }
       }
     }

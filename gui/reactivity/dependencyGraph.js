@@ -334,11 +334,8 @@ export function createSubscriberNode(kind, run, label) {
     running: false,
     cleanup: null,
     disposed: false,
-    job: null,
   };
 
-  node.job = () => flushSubscriber(node);
-  node.job.node = node;
   return node;
 }
 
@@ -548,7 +545,7 @@ export function disposeComputed(node) {
   node.subscribers.clear();
 }
 
-function flushSubscriber(node) {
+export function flushSubscriber(node) {
   executeSubscriber(node);
 }
 
@@ -661,5 +658,7 @@ function invalidateSubscriber(node) {
   }
 
   node.pending = true;
-  scheduleJob(node.job);
+  // A fila guarda o próprio nó (não uma closure `job` por subscriber):
+  // o scheduler chama flushSubscriber(nó). Ver scheduler.js.
+  scheduleJob(node);
 }

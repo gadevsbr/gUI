@@ -151,6 +151,64 @@ com rodadas de 4,5 a 10,2 ms na mesma metodologia).
 - **Compilador otimizador (P2)** e **SSR/hidratação**: fora de escopo,
   como antes.
 
+## Ciclo de vida dos registros (branch `perf/record-lifecycle`, 2026-12-10)
+
+`profile.mjs` ganhou os cenários `SCENARIO=addremove` e `SCENARIO=filter`
+(loops aquecidos, 1500 iterações, mesmo padrão dos cenários existentes).
+Baselines do loop aquecido (mediana, sobre `bench/cenarios-realistas`):
+
+| Cenário | ms/ciclo ou ms/iteração |
+|---|---|
+| add/remove one | 0,337 ms/ciclo |
+| filter toggle | 0,748 ms/ciclo |
+| keyed reorder | 0,881 ms/iteração |
+
+### Achado 5 — o filter é dominado por GC; add/remove e reorder, por churn
+
+CPU profile do loop aquecido (baseline):
+
+| Cenário | GC (% próprio) | leitura |
+|---|---|---|
+| filter | 21,5% | `createRecord` ~30% do tempo acumulado; o cenário cria/destrói registros a cada toggle |
+| add/remove | 8,0% | GC moderado; o custo está espalhado |
+| reorder | ~29,8% | já conhecido (Achado 2); churn de 20 registros/iteração |
+
+O profile sustentou atacar **alocação por registro** (closures e
+objetos por signal/effect/binding), não o caminho de reconciliação:
+`reconcileRecords` é 0,7–1,2% próprio e `disposeOwner` ~1% próprio —
+o descarte em si é barato e foi revisado sem mudança (ver README).
+
+### O que foi implementado (M1–M5, medido isoladamente)
+
+| Mudança | add/remove | filter | reorder |
+|---|---|---|---|
+| baseline | 0,337 | 0,748 | 0,881 |
+| M1 — signal/computed com métodos compartilhados | 0,313 | 0,706 | 0,848 |
+| M2 — dispose registrado direto no owner | ~0,31 | 0,695 | ~0,90 (ruído) |
+| M3 — scheduler guarda o nó, não a closure `job` | **0,276** | **0,648** | **0,715** |
+| M4+M5 — dispose de template sem closure por instanciação | 0,282 | 0,641 | 0,710 |
+
+GC após M1–M5 (% próprio, loop aquecido): filter 21,5% → ~6–7%
+(4 execuções: 6,2 / 5,6 / 5,5 / 7,0); reorder ~30% (sem mudança —
+continua dominado pelo churn); add/remove ~8–11% (sem mudança).
+Detalhes por mudança e arquivos em `README.md` (seção "Ciclo de vida
+dos registros").
+
+### Descartado nesta branch (com medida)
+
+- **M6 — owner do registro como owner do template** (ambient
+  `withTemplateOwner`): loop aquecido sem movimento (0,276 → 0,28 /
+  0,648 → 0,65 / 0,715 → 0,696) com GC% já baixo — mecanismo ambiente
+  novo no core sem ganho. Revertido.
+- **M7 — `insertNodesBefore` com DocumentFragment**: piorou no loop
+  aquecido (+22% add/remove, +34% filter, +35% reorder) no happy-dom.
+  Revertido; em navegador real pode diferir — não afirmar sem medir lá.
+- **Owner de branch por execução de binding**: 1 owner + closure por
+  flush de texto economizados, mas o mecanismo lazy exigiria mudar o
+  core para um ganho pequeno. Não implementado.
+- **Reutilizar Map/Set em `reconcileRecords`**: re-confirmado o
+  descarte do PR #3 — `reconcileRecords` é 0,7–1,2% próprio.
+
 ## Próximos passos sugeridos (não feitos aqui)
 
 - Reduzir alocações por registro é o único caminho para o cenário de
