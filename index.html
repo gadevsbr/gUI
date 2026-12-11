@@ -3,39 +3,65 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>gUI Demo</title>
+    <meta
+      name="description"
+      content="Live proof of the gUI runtime: fine-grained signals, exact DOM writes, keyed list reconciliation, scoped disposal, and a DOM update stream fed by the runtime hook."
+    />
+    <meta name="theme-color" content="#080b0f" />
+    <title>gUI Runtime Demo — exact DOM writes, no rerender churn</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Space+Grotesk:wght@400;500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./demo/styles.css" />
   </head>
   <body>
     <div class="page">
+      <nav class="site-nav" aria-label="gUI pages">
+        <a class="brand" href="./website/index.html" data-site-link="home">
+          <span class="brand-mark" aria-hidden="true">g</span>
+          <span class="brand-name">gUI</span>
+          <span class="brand-tag">runtime demo</span>
+        </a>
+        <div class="nav-links">
+          <a href="./website/index.html" data-site-link="home">Home</a>
+          <a href="./demo/ecommerce/" data-site-link="ecommerce">E-commerce showcase</a>
+          <a href="./benchmark/index.html" data-site-link="benchmark">Benchmark</a>
+        </div>
+      </nav>
+
       <header class="page-header">
-        <h1>gUI is built for direct subscriptions, keyed ownership, and exact DOM writes.</h1>
-        <p>
-          The demo below proves isolated text and attribute writes, keyed row reconciliation
-          without rerender churn, and scoped disposal when dynamic subtrees leave the DOM. The
-          debug stream is fed by the runtime's DOM update hook.
+        <p class="page-eyebrow">Fine-grained runtime · zero-build · no Virtual DOM</p>
+        <h1>Exact DOM writes. <span class="headline-accent">No rerender churn.</span></h1>
+        <p class="page-lede">
+          This page is the proof, running on gUI itself. Every control below writes only to the
+          nodes bound to the signal that changed — isolated text and attribute writes, keyed rows
+          that move instead of being rebuilt, and scoped disposal when a subtree leaves the DOM.
+          The stream on the side is fed by the runtime's own DOM update hook, so you can audit
+          each write as it happens. The inspector overlay (bottom-right) shows the same events
+          from the devtools side.
         </p>
-        <p>
-          <a href="./demo/ecommerce/">Open the ecommerce showcase</a>
-          ·
-          <a href="./benchmark/index.html">Open the benchmark harness</a>
-        </p>
+        <ul class="proof-chips" aria-label="What this demo proves">
+          <li>Direct signal subscriptions</li>
+          <li>Keyed row ownership</li>
+          <li>Scoped disposal</li>
+          <li>Inspector + DOM-write stream</li>
+        </ul>
       </header>
 
       <div class="page-grid">
         <div id="app"></div>
 
-        <aside class="debug-panel">
-          <h2>DOM update stream</h2>
+        <aside class="debug-panel" aria-labelledby="stream-title">
+          <p class="panel-kicker">DOM update hook</p>
+          <h2 id="stream-title">DOM update stream</h2>
           <p>
-            Click the controls in the demo. You should see isolated text and attribute updates,
-            plus only the structural moves needed for keyed list changes.
+            <strong class="watch-label">What to watch:</strong> click a control and compare the
+            writes listed here with what changed on screen. An increment should produce only the
+            bound text writes; a reorder should move existing rows, not recreate them. A few
+            scope-counter writes from mount settling may already be listed when the page loads.
           </p>
 
           <div class="debug-metric">
@@ -43,9 +69,47 @@
             <strong id="update-count">0</strong>
           </div>
 
-          <ul class="update-list" id="updates"></ul>
+          <div class="stream-counters" aria-label="Tracked writes by type">
+            <div class="stream-counter stream-counter--text">
+              <span>Text</span>
+              <strong id="update-count-text">0</strong>
+            </div>
+            <div class="stream-counter stream-counter--attribute">
+              <span>Attribute</span>
+              <strong id="update-count-attribute">0</strong>
+            </div>
+            <div class="stream-counter stream-counter--structure">
+              <span>Structure</span>
+              <strong id="update-count-structure">0</strong>
+            </div>
+          </div>
+
+          <div class="stream-actions">
+            <p class="stream-note">Latest 12 writes shown; counters run until cleared.</p>
+            <button type="button" class="action action--ghost" id="clear-updates">
+              Clear stream
+            </button>
+          </div>
+
+          <p class="visually-hidden" id="stream-status" role="status"></p>
+
+          <ul class="update-list" id="updates" aria-live="off">
+            <li class="update-empty">
+              No writes tracked yet. Click <em>Increment count</em> and watch only the bound
+              nodes report in.
+            </li>
+          </ul>
         </aside>
       </div>
+
+      <footer class="page-footer">
+        <p>
+          Built with the gUI runtime itself — plain ES modules, no build step, no framework.
+          Next stops:
+          <a href="./demo/ecommerce/" data-site-link="ecommerce">the e-commerce showcase</a> for a full app surface, or
+          <a href="./benchmark/index.html" data-site-link="benchmark">the benchmark harness</a> for measured numbers.
+        </p>
+      </footer>
     </div>
 
     <script type="module" src="./demo/main.js"></script>
