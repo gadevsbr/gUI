@@ -2,6 +2,7 @@ import { computed, createApp, effect, html, setDomUpdateHook, signal } from "../
 import { createInspector } from "../gui/devtools/index.js";
 import {
   apiReference,
+  benchmarkSnapshot,
   codeSamples,
   comparisonRows,
   coreConcepts,
@@ -9,6 +10,7 @@ import {
   featureHighlights,
   gettingStartedSteps,
   heroStats,
+  honestLimits,
   learningTracks,
   noBuildBenefits,
   performanceMatrix,
@@ -22,6 +24,17 @@ import {
   useCases,
 } from "./content.js";
 
+const THEME_STORAGE_KEY = "gui-docs-theme";
+
+function initialTheme() {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+const siteTheme = signal(initialTheme(), { label: "siteTheme" });
 const activeSection = signal("overview", { label: "activeSection" });
 const mobileNavOpen = signal(false, { label: "mobileNavOpen" });
 const siteDevtoolsEnabled = signal(true, { label: "siteDevtoolsEnabled" });
@@ -146,7 +159,8 @@ function setSection(sectionId) {
 
   const target = document.getElementById(sectionId);
   if (target) {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   }
 }
 
@@ -182,19 +196,20 @@ function renderNoBuild() {
   return html`
     <div class="no-build-hero">
       <p class="eyebrow">Zero Build Step</p>
-      <h2>The only fine-grained reactive runtime that works without a bundler or JSX compiler.</h2>
+      <h2>Fine-grained reactivity that also works without a bundler or JSX compiler.</h2>
       <p class="section-copy">
-        SolidJS requires JSX and a compile step. Svelte compiles components. Most modern reactive
-        frameworks assume a build pipeline before you ship a single reactive node. gUI does not.
-        It is the only runtime in this class that works from a plain
-        <code>&lt;script type="module"&gt;</code> tag — no toolchain, no JSX, no compromise.
+        SolidJS and Svelte get their ergonomics from a compile step, and that is a fair trade for
+        many apps. gUI makes a different one: the runtime itself is usable as-is from a plain
+        <code>&lt;script type="module"&gt;</code> tag — no toolchain, no JSX — while keeping
+        signal-level granularity and direct DOM bindings. Zero-build is the differentiator,
+        not a claim that compiled frameworks are doing it wrong.
       </p>
     </div>
 
     <div class="cdn-block">
       <div class="cdn-block-head">
         <p class="eyebrow">CDN mode — no npm, no build, no toolchain</p>
-        <p class="cdn-block-note">Copy this into any HTML file and you have a full reactive surface.</p>
+        <p class="cdn-block-note">Copy this into any HTML file and you have a working reactive surface — the same runtime the npm package ships.</p>
       </div>
       <pre class="code-block cdn-code"><code>${codeSamples.cdn}</code></pre>
     </div>
@@ -211,7 +226,8 @@ function renderNoBuild() {
     <div class="comparison-block">
       <div class="comparison-block-head">
         <p class="eyebrow">Framework comparison</p>
-        <h3>Where gUI sits versus build-required alternatives</h3>
+        <h3>Where gUI sits versus build-first alternatives</h3>
+        <p class="section-copy">A positioning summary, not a scorecard: compiled frameworks win on ecosystem and SSR today; gUI wins where a build step is the friction.</p>
       </div>
       <div class="comparison-table">
         ${comparisonRows.map((row) => html`
@@ -235,7 +251,9 @@ function renderNoBuild() {
 function renderNav() {
   return siteNavigation.map((item) => html`
     <button
+      type="button"
       class=${() => (activeSection.value === item.id ? "nav-link is-active" : "nav-link")}
+      aria-current=${() => (activeSection.value === item.id ? "true" : "false")}
       on:click=${() => setSection(item.id)}
     >
       <span>${item.label}</span>
@@ -313,6 +331,8 @@ function renderConcepts() {
 function renderTutorialOptions() {
   return tutorials.map((item) => html`
     <button
+      type="button"
+      aria-pressed=${() => String(selectedTutorial.value === item.id)}
       class=${() => (selectedTutorial.value === item.id ? "detail-link is-active" : "detail-link")}
       on:click=${() => {
         selectedTutorial.value = item.id;
@@ -330,6 +350,8 @@ function renderTutorialOptions() {
 function renderRecipeOptions() {
   return recipes.map((item) => html`
     <button
+      type="button"
+      aria-pressed=${() => String(selectedRecipe.value === item.id)}
       class=${() => (selectedRecipe.value === item.id ? "detail-link is-active" : "detail-link")}
       on:click=${() => {
         selectedRecipe.value = item.id;
@@ -346,6 +368,8 @@ function renderRecipeOptions() {
 function renderPresetOptions() {
   return playgroundPresets.map((preset) => html`
     <button
+      type="button"
+      aria-pressed=${() => String(selectedPreset.value === preset.id)}
       class=${() => (selectedPreset.value === preset.id ? "preset-chip is-active" : "preset-chip")}
       on:click=${() => {
         selectedPreset.value = preset.id;
@@ -359,6 +383,8 @@ function renderPresetOptions() {
 function renderApiFilters() {
   return apiCategories.map((category) => html`
     <button
+      type="button"
+      aria-pressed=${() => String(apiFilter.value === category)}
       class=${() => (apiFilter.value === category ? "filter-chip is-active" : "filter-chip")}
       on:click=${() => {
         apiFilter.value = category;
@@ -423,6 +449,57 @@ function renderPerformanceMatrix() {
   `);
 }
 
+function renderBenchmarkSnapshot() {
+  return html`
+    <div class="benchmark-snapshot">
+      <div class="benchmark-head">
+        <p class="eyebrow">Benchmark snapshot</p>
+        <h3>${benchmarkSnapshot.title}</h3>
+        <p class="benchmark-caveat">
+          <strong>Label:</strong> ${benchmarkSnapshot.caveat}
+        </p>
+      </div>
+      <div class="benchmark-table-wrap">
+        <table class="benchmark-table">
+          <caption>Median runtime timings in happy-dom (lower is less runtime work)</caption>
+          <thead>
+            <tr>
+              ${benchmarkSnapshot.columns.map((column) => html`<th scope="col">${column}</th>`)}
+            </tr>
+          </thead>
+          <tbody>
+            ${benchmarkSnapshot.rows.map((row) => html`
+              <tr>
+                <td>
+                  ${row.scenario}
+                  <span class="scenario-note">${row.note}</span>
+                </td>
+                ${row.values.map((value, index) => html`
+                  <td class=${index === 0 ? "is-gui" : ""}>${value}</td>
+                `)}
+              </tr>
+            `)}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderHonestLimits() {
+  return html`
+    <div class="limits-panel">
+      <p class="eyebrow">Honest limits</p>
+      <h3>What gUI does not do (yet)</h3>
+      <ul class="limits-list">
+        ${honestLimits.map((item) => html`
+          <li><strong>${item.title}</strong> ${item.body}</li>
+        `)}
+      </ul>
+    </div>
+  `;
+}
+
 function renderRoadmap() {
   return roadmapMilestones.map((item) => html`
     <article class="roadmap-card">
@@ -448,6 +525,21 @@ effect(() => {
   document.title = `gUI Docs - ${activeSection.value}`;
 });
 
+// Theme lives in a signal like everything else on this page: one write,
+// one attribute patch on <html>, persisted for the next visit.
+effect(() => {
+  const theme = siteTheme.value;
+  document.documentElement.dataset.theme = theme;
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", theme === "light" ? "#eef3f1" : "#080b0f");
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Private mode / blocked storage: theme still applies for this session.
+  }
+});
+
 function App() {
   return html`
     <div class="site-shell">
@@ -455,14 +547,17 @@ function App() {
         <div class="brand-lockup">
           <span class="brand-mark">gUI</span>
           <div>
-            <p class="brand-title">Performance-first UI runtime</p>
-            <span class="brand-subtitle">A full local docs and tutorial property built in gUI itself</span>
+            <p class="brand-title">gUI — fine-grained UI runtime</p>
+            <span class="brand-subtitle">Docs, tutorials &amp; playground, built with gUI itself</span>
           </div>
         </div>
 
         <div class="header-actions">
           <button
+            type="button"
             class="ghost-button mobile-toggle"
+            aria-expanded=${() => String(mobileNavOpen.value)}
+            aria-controls="site-sidebar"
             on:click=${() => {
               mobileNavOpen.value = !mobileNavOpen.value;
             }}
@@ -470,13 +565,28 @@ function App() {
             ${() => (mobileNavOpen.value ? "Close menu" : "Open menu")}
           </button>
           <button
+            type="button"
             class="ghost-button"
+            aria-pressed=${() => String(siteTheme.value === "light")}
+            aria-label="Toggle light theme"
+            on:click=${() => {
+              siteTheme.value = siteTheme.value === "dark" ? "light" : "dark";
+            }}
+          >
+            ${() => (siteTheme.value === "dark" ? "Light theme" : "Dark theme")}
+          </button>
+          <button
+            type="button"
+            class="ghost-button"
+            aria-pressed=${() => String(siteDevtoolsEnabled.value)}
             on:click=${() => {
               siteDevtoolsEnabled.value = !siteDevtoolsEnabled.value;
             }}
           >
             ${() => (siteDevtoolsEnabled.value ? "Disable Devtools" : "Enable Devtools")}
           </button>
+          <a class="ghost-button" href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">GitHub</a>
+          <a class="ghost-button" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">npm</a>
           <a class="ghost-button" href="./demo/">Runtime Demo</a>
           <a class="ghost-button" href="./demo/ecommerce/">Ecommerce Demo</a>
           <a class="ghost-button" href="./benchmark/">Benchmark</a>
@@ -488,10 +598,10 @@ function App() {
       </header>
 
       <div class="layout">
-        <aside class=${() => (mobileNavOpen.value ? "sidebar is-open" : "sidebar")}>
+        <aside id="site-sidebar" class=${() => (mobileNavOpen.value ? "sidebar is-open" : "sidebar")}>
           <div class="sidebar-card">
             <p class="eyebrow">Sections</p>
-            <nav class="sidebar-nav">${renderNav()}</nav>
+            <nav class="sidebar-nav" aria-label="Documentation sections">${renderNav()}</nav>
           </div>
 
           <div class="sidebar-card compact-card">
@@ -515,6 +625,18 @@ function App() {
                   <span>Run batching, keyed reorder, and disposal scenarios in the browser.</span>
                 </div>
               </a>
+              <a class="detail-link" href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">
+                <div>
+                  <strong>GitHub — gadevsbr/gUI</strong>
+                  <span>Source, issues, and the runtime this page is running.</span>
+                </div>
+              </a>
+              <a class="detail-link" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">
+                <div>
+                  <strong>npm — @bragamateus/gui</strong>
+                  <span>Install the package, or import it from a CDN with no build step.</span>
+                </div>
+              </a>
             </div>
           </div>
 
@@ -529,7 +651,7 @@ function App() {
           </div>
 
           <div class="sidebar-card compact-card">
-            <p class="eyebrow">Non-negotiables</p>
+            <p class="eyebrow">Design rules</p>
             <ul class="principle-list">
               ${sidebarPrinciples.map((item) => html`<li>${item}</li>`)}
             </ul>
@@ -539,24 +661,39 @@ function App() {
         <main class="content">
           <section id="overview" class="section-panel hero-panel">
             <div class="hero-copy">
-              <p class="eyebrow">Framework Overview</p>
-              <h1>Build interfaces that update exact DOM bindings, not whole component trees.</h1>
+              <p class="eyebrow">Minimal runtime · fine-grained reactivity</p>
+              <h1>Update <span class="accent">exact DOM bindings</span>, not whole component trees.</h1>
               <p class="hero-lede">
-                gUI is a minimal runtime for engineers who care about predictable update behavior,
-                explicit dependency tracking, and performance that comes from architecture instead of
-                broad rerender loops.
+                gUI is a small UI runtime with signal-level reactivity, direct state-to-DOM
+                subscriptions, and no virtual DOM. It runs with a real zero-build mode — a plain
+                ESM import is enough — and ships a visual inspector so you can watch every DOM
+                write it makes. This page is built with it.
               </p>
+              <div class="hero-install" aria-label="Install gUI from npm">
+                <span><span class="prompt">$</span> npm install @bragamateus/gui</span>
+                <a href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">npm</a>
+                <a href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">GitHub</a>
+              </div>
               <div class="hero-actions">
                 <a class="primary-button" href="#getting-started" on:click=${() => setSection("getting-started")}>
                   Start Building
                 </a>
+                <a class="ghost-button" href="#playground" on:click=${() => setSection("playground")}>
+                  Try the Playground
+                </a>
                 <a class="ghost-button" href="#concepts" on:click=${() => setSection("concepts")}>
                   Learn the Model
                 </a>
-                <a class="ghost-button" href="./demo/">Open Runtime Demo</a>
-                <a class="ghost-button" href="./demo/ecommerce/">Open Ecommerce Showcase</a>
-                <a class="ghost-button" href="./benchmark/">Open Benchmark Harness</a>
+                <a class="ghost-button" href="./demo/">Runtime Demo</a>
+                <a class="ghost-button" href="./demo/ecommerce/">Ecommerce Showcase</a>
+                <a class="ghost-button" href="./benchmark/">Benchmark Harness</a>
               </div>
+              <ul class="hero-proof" aria-label="What gUI is">
+                <li><strong>zero-build</strong> real, not a dev-only mode</li>
+                <li><strong>per-binding</strong> updates, no rerender loop</li>
+                <li><strong>inspector</strong> for actual DOM writes</li>
+                <li><strong>honest limits</strong> listed below</li>
+              </ul>
             </div>
 
             <div class="metrics-grid">${renderHeroStats()}</div>
@@ -828,7 +965,7 @@ function App() {
                 <aside class="debug-rail">
                   <div class="debug-summary">
                     <span>Playground DOM writes</span>
-                    <strong>${() => `${domWriteCount.value} tracked`}</strong>
+                    <strong role="status">${() => `${domWriteCount.value} tracked`}</strong>
                   </div>
                   <ul class="debug-list">
                     ${() =>
@@ -880,6 +1017,10 @@ function App() {
               </label>
             </div>
 
+            <p class="api-result-count" role="status">
+              ${() => `${filteredApi.value.length} of ${apiReference.length} API entries`}
+            </p>
+
             ${renderApiCards()}
           </section>
 
@@ -891,13 +1032,22 @@ function App() {
               </div>
               <p class="section-copy">
                 The goal is not performance branding. The goal is a rendering model where you can
-                explain exactly why a state change touched the DOM it touched.
+                explain exactly why a state change touched the DOM it touched — and measured
+                numbers with their caveats attached, below.
               </p>
+              <div class="section-actions">
+                <a class="ghost-button" href="./benchmark/">Open Benchmark Harness</a>
+                <a class="ghost-button" href="#playground" on:click=${() => setSection("playground")}>See writes in the playground</a>
+              </div>
             </div>
 
             <div class="performance-grid">${renderPerformanceCards()}</div>
 
             <div class="matrix-grid">${renderPerformanceMatrix()}</div>
+
+            ${renderBenchmarkSnapshot()}
+
+            ${renderHonestLimits()}
           </section>
 
           <section id="roadmap" class="section-panel">
@@ -929,7 +1079,7 @@ function App() {
           <section class="section-panel footer-panel">
             <div>
               <p class="eyebrow">Build with gUI</p>
-              <h2>Start with the quickstart, then jump into the docs site, runtime demo, or benchmark.</h2>
+              <h2>Start with the quickstart, then poke the runtime demo, the benchmark, or the source.</h2>
             </div>
             <div class="footer-actions">
               <a class="primary-button" href="#getting-started" on:click=${() => setSection("getting-started")}>
@@ -946,6 +1096,12 @@ function App() {
               </a>
               <a class="ghost-button" href="./benchmark/">
                 Open benchmark
+              </a>
+              <a class="ghost-button" href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">
+                GitHub
+              </a>
+              <a class="ghost-button" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">
+                npm @bragamateus/gui
               </a>
             </div>
           </section>
