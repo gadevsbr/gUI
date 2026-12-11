@@ -1,18 +1,18 @@
 /* gUI benchmark harness — shared technical-dark theme with the e-commerce demo. */
 :root {
-  --bg: #080b0f;
-  --panel: #0e141b;
-  --panel-raised: #121b24;
-  --panel-soft: rgba(238, 246, 243, 0.04);
-  --border: rgba(238, 246, 243, 0.1);
-  --border-strong: rgba(238, 246, 243, 0.18);
-  --text: #eef6f3;
-  --muted: #9fb0aa;
-  --accent: #5eead4;
-  --accent-strong: #2dd4bf;
-  --accent-ink: #04241d;
-  --violet: #a78bfa;
-  --amber: #fbbf24;
+  --bg: #090b08;
+  --panel: #10130e;
+  --panel-raised: #151a12;
+  --panel-soft: rgba(237, 242, 228, 0.04);
+  --border: rgba(237, 242, 228, 0.1);
+  --border-strong: rgba(237, 242, 228, 0.18);
+  --text: #edf2e4;
+  --muted: #a8b39b;
+  --accent: #b4f034;
+  --accent-strong: #8fd41f;
+  --accent-ink: #141b06;
+  --violet: #ffb224;
+  --amber: #ffb224;
   --radius: 20px;
   --radius-lg: 24px;
   --font-display: "Sora", "Space Grotesk", system-ui, sans-serif;
@@ -39,8 +39,8 @@ body {
   color: var(--text);
   line-height: 1.55;
   background:
-    radial-gradient(760px 440px at 10% -8%, rgba(45, 212, 191, 0.14), transparent 62%),
-    radial-gradient(680px 440px at 94% 0%, rgba(167, 139, 250, 0.12), transparent 60%),
+    radial-gradient(760px 440px at 10% -8%, rgba(180, 240, 52, 0.14), transparent 62%),
+    radial-gradient(680px 440px at 94% 0%, rgba(255, 178, 36, 0.12), transparent 60%),
     var(--bg);
 }
 
@@ -51,8 +51,8 @@ body::before {
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(rgba(238, 246, 243, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(238, 246, 243, 0.035) 1px, transparent 1px);
+    linear-gradient(rgba(237, 242, 228, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(237, 242, 228, 0.035) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 100%);
 }
@@ -98,7 +98,7 @@ a {
   padding: 0.85rem 1.25rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: rgba(14, 20, 27, 0.82);
+  background: rgba(16, 19, 14, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
@@ -194,8 +194,8 @@ a {
 .hero-panel {
   padding: clamp(1.5rem, 4vw, 2.5rem);
   background:
-    radial-gradient(560px 300px at 88% 0%, rgba(167, 139, 250, 0.14), transparent 65%),
-    radial-gradient(560px 300px at 4% 0%, rgba(94, 234, 212, 0.12), transparent 65%),
+    radial-gradient(560px 300px at 88% 0%, rgba(255, 178, 36, 0.14), transparent 65%),
+    radial-gradient(560px 300px at 4% 0%, rgba(180, 240, 52, 0.12), transparent 65%),
     var(--panel);
 }
 
@@ -316,8 +316,8 @@ a {
 
 .scenario-card:hover:not(:disabled) {
   transform: translateY(-2px);
-  border-color: rgba(94, 234, 212, 0.45);
-  background: rgba(94, 234, 212, 0.06);
+  border-color: rgba(180, 240, 52, 0.45);
+  background: rgba(180, 240, 52, 0.06);
 }
 
 .scenario-card:disabled,
@@ -387,9 +387,9 @@ a {
 
 .status-chip {
   padding: 0.45rem 0.85rem;
-  border: 1px solid rgba(94, 234, 212, 0.35);
+  border: 1px solid rgba(180, 240, 52, 0.35);
   border-radius: 999px;
-  background: rgba(94, 234, 212, 0.08);
+  background: rgba(180, 240, 52, 0.08);
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: 0.78rem;
@@ -526,7 +526,7 @@ a {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: rgba(94, 234, 212, 0.13);
+  background: rgba(180, 240, 52, 0.13);
   color: var(--accent);
   font-family: var(--font-mono);
   font-weight: 600;
@@ -581,7 +581,7 @@ a {
 
 .result-row {
   background:
-    radial-gradient(300px 160px at 100% 0%, rgba(167, 139, 250, 0.1), transparent 65%),
+    radial-gradient(300px 160px at 100% 0%, rgba(255, 178, 36, 0.1), transparent 65%),
     var(--panel-raised);
 }
 
@@ -636,7 +636,7 @@ a {
 .preview-shell::-webkit-scrollbar-thumb,
 .result-stack::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(238, 246, 243, 0.16);
+  background: rgba(237, 242, 228, 0.16);
 }
 
 /* ------------------------------------------------------------ responsive */
@@ -707,4 +707,181 @@ a {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ==========================================================================
+   RESKIN — "bench instrument" identity.
+   The runtime's own story as a visual system: signal wires, channel LEDs,
+   oscilloscope graticule, measurement readouts. CH1 = signal green,
+   CH2 = instrument amber. Sharp corners, hairlines, hard shadows —
+   no SaaS gradients, no pill cards.
+   ========================================================================== */
+:root {
+  --font-display: "Archivo", system-ui, sans-serif;
+  --font-body: "Archivo", system-ui, "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --radius-xl: 4px; --radius-lg: 3px; --radius-md: 3px; --radius-sm: 2px;
+  --radius: 3px;
+  --shadow: 6px 6px 0 rgba(0,0,0,.35);
+  --glow: none;
+}
+body { letter-spacing: .002em; }
+body::before {
+  background:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px),
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 28px 28px, 28px 28px, 140px 140px, 140px 140px;
+  opacity: .5;
+}
+h1,h2,h3 { font-family: var(--font-display); letter-spacing: -.028em; }
+h1 { font-weight: 850; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 0; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-strong, var(--accent)); }
+
+/* eyebrows read like channel labels on an instrument */
+.eyebrow, .panel-kicker, .page-eyebrow {
+  font-family: var(--font-mono); text-transform: uppercase;
+  letter-spacing: .18em; font-size: .68rem; font-weight: 600;
+}
+.eyebrow::before, .panel-kicker::before, .page-eyebrow::before {
+  content: "▸ "; color: var(--accent);
+}
+
+/* brand: a signal node — square die, phosphor glyph, wire stub */
+.brand-mark {
+  border-radius: 2px !important; background: var(--text) !important;
+  color: var(--accent) !important; font-family: var(--font-mono) !important;
+  font-weight: 600 !important; position: relative;
+  box-shadow: 3px 3px 0 rgba(180,240,52,.35);
+}
+.brand-mark::after {
+  content: ""; position: absolute; right: -7px; top: 50%; width: 7px; height: 1px;
+  background: var(--accent);
+}
+.brand-name, .brand-title { font-family: var(--font-mono); font-weight: 600; letter-spacing: -.02em; }
+.brand-tag, .brand-subtitle {
+  font-family: var(--font-mono); text-transform: uppercase;
+  letter-spacing: .14em; font-size: .62rem;
+}
+
+/* nav: bench strip, mono labels, signal underline */
+.site-nav, .navbar, .site-header {
+  border-radius: 3px !important; backdrop-filter: none !important;
+  box-shadow: 4px 4px 0 rgba(0,0,0,.3);
+}
+.nav-links a, .site-links a, .shop-nav a, .shop-link {
+  font-family: var(--font-mono); font-size: .78rem; text-transform: uppercase;
+  letter-spacing: .08em; border-radius: 0 !important;
+}
+.nav-links a:hover, .site-links a:hover, .shop-nav a:hover {
+  color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* buttons: instrument keys — hard edge, hard shadow, physical press */
+.action, .btn, .ghost-button, .checkout-btn, .add-btn, .qty-btn,
+.hero-actions a, .button-row a, .footer-actions a {
+  border-radius: 2px !important; font-family: var(--font-mono);
+  font-size: .82rem; font-weight: 600; letter-spacing: .02em;
+  box-shadow: 3px 3px 0 rgba(0,0,0,.45);
+  transition: transform .08s ease, box-shadow .08s ease, background .15s ease, color .15s ease;
+}
+.action:hover:not(:disabled), .btn:hover:not(:disabled), .add-btn:hover,
+.checkout-btn:hover:not(:disabled), .ghost-button:hover {
+  transform: translate(-1px,-1px); box-shadow: 4px 4px 0 rgba(0,0,0,.45);
+}
+.action:active:not(:disabled), .btn:active:not(:disabled), .add-btn:active,
+.checkout-btn:active:not(:disabled), .qty-btn:active {
+  transform: translate(2px,2px); box-shadow: 1px 1px 0 rgba(0,0,0,.45);
+}
+.action--primary, .btn--primary, .checkout-btn {
+  background: var(--accent) !important; color: var(--accent-ink) !important;
+  border: 1px solid var(--accent) !important;
+}
+.action--primary:hover:not(:disabled), .btn--primary:hover:not(:disabled) {
+  background: var(--accent-strong, var(--accent)) !important;
+}
+
+/* panels & cards: flat plates with corner registration ticks */
+.panel, .debug-panel, .bench-panel, .section-panel, .hero-panel,
+.feature-card, .concept-card, .api-card, .faq-card, .metric-card,
+.scenario-card, .fixture-card, .product-card, .state-panel,
+.detail-panel, .limits-panel, .footer-panel, .compact-card, .cart-summary {
+  border-radius: 3px !important;
+  background-image:
+    linear-gradient(var(--accent),var(--accent)), linear-gradient(var(--accent),var(--accent)),
+    linear-gradient(var(--accent),var(--accent)), linear-gradient(var(--accent),var(--accent));
+  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px;
+  background-position: 0 0, 0 0, 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+}
+.feature-card, .concept-card, .api-card, .faq-card, .metric-card,
+.scenario-card, .product-card { transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
+.feature-card:hover, .concept-card:hover, .api-card:hover, .faq-card:hover,
+.scenario-card:hover, .product-card:hover {
+  transform: translate(-2px,-2px); border-color: var(--accent) !important;
+  box-shadow: 5px 5px 0 rgba(0,0,0,.4);
+}
+
+/* chips & badges: stamped labels */
+.proof-chips li, .hero-chips li, .chip-row > *, .badge, .status-chip,
+.stock-chip, .detail-pill, .focus-chip, .comparison-tag, .api-category {
+  border-radius: 2px !important; font-family: var(--font-mono);
+  text-transform: uppercase; letter-spacing: .1em; font-size: .66rem; font-weight: 600;
+}
+
+/* inputs: recessed sockets */
+input[type="search"], input[type="text"], .search-field input, select, textarea {
+  border-radius: 2px !important; font-family: var(--font-mono);
+}
+input:focus, select:focus, textarea:focus {
+  outline: 2px solid var(--accent); outline-offset: 0;
+  box-shadow: 0 0 0 4px rgba(180,240,52,.14);
+}
+
+/* readouts: every number is a measurement */
+.metric-value, .stat-value, .detail-stat strong, .debug-metric strong,
+.stream-counter strong, .price, .result-duration, .fixture-value,
+.mini-stat strong, .setup-metric strong, .summary-total, .ci-subtotal {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  letter-spacing: -.03em;
+}
+.metric-label, .stat-label, .detail-stat span, .debug-metric span {
+  font-family: var(--font-mono); text-transform: uppercase;
+  letter-spacing: .14em; font-size: .64rem;
+}
+pre, code { border-radius: 2px !important; }
+
+.hero-copy h1 em { font-family: var(--font-serif); font-style: italic; font-weight: 400; color: var(--accent); }
+.bench-panel--workspace { border-top: 3px solid var(--accent) !important; }
+.bench-panel--results { border-top: 3px solid var(--amber) !important; }
+.result-row { border-radius: 2px !important; border-left: 3px solid var(--border-strong); }
+.result-row:hover { border-left-color: var(--accent); }
+.result-duration { color: var(--accent); font-size: 1.35rem; font-weight: 600; }
+@keyframes led-pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+.status-chip::before { content: ""; display: inline-block; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--accent); margin-right: .45em;
+  box-shadow: 0 0 6px rgba(180,240,52,.8); }
+.run-status { font-family: var(--font-mono); font-size: .8rem; }
+.fixture-card--counter { border-top: 3px solid var(--accent) !important; }
+.fixture-card--branch { border-top: 3px solid var(--amber) !important; }
+.preview-shell { border-radius: 2px !important;
+  background-image: linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 22px 22px; }
+.preview-row { border-radius: 0 !important; font-family: var(--font-mono); font-size: .8rem; }
+.preview-index { color: var(--amber); }
+.harness-note { border-left: 3px solid var(--amber) !important; font-size: .88rem; }
+.empty-state { border: 1px dashed var(--border-strong) !important; border-radius: 2px !important;
+  font-family: var(--font-mono); font-size: .85rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  html { scroll-behavior: auto; }
 }

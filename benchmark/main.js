@@ -428,7 +428,7 @@ function App() {
       <main class="bench-main">
         <section class="hero-panel">
           <p class="eyebrow">Benchmark harness · local browser run</p>
-          <h1>Repeatable browser microcases for gUI.</h1>
+          <h1>Repeatable browser <em>microcases</em> for gUI.</h1>
           <p class="hero-copy">
             This page measures the runtime against the cases that matter for gUI's
             architecture: batched text writes, in-place row updates, single-row
