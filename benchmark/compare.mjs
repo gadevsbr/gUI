@@ -229,6 +229,55 @@ const guiImpl = {
     return { ms, writes };
   },
 
+  async keyedReorderPure() {
+    const container = mountContainer();
+    const rows = gui.signal(createRows(240));
+    const visibleRows = gui.computed(() => rows.value.slice(0, 10));
+    const app = gui.createApp(
+      container,
+      () =>
+        gui.html`<ul>
+          ${gui.list(visibleRows, "id", (item, index) =>
+            gui.html`<li>
+              <span>${() => index.value + 1}</span>
+              <span>${() => item.value.label}</span>
+              <strong>${() => item.value.value}</strong>
+            </li>`,
+          )}
+        </ul>`,
+    );
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    // Inverte SÓ a janela visível: as mesmas 10 chaves continuam visíveis,
+    // então os registros são reutilizados e o custo medido é o da
+    // reordenação em si (syncRecordOrder + efeitos de índice) — não o de
+    // criar/destruir registros, que é o que o keyedReorder mede.
+    rows.value = [...rows.value.slice(0, 10).reverse(), ...rows.value.slice(10)];
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 10"),
+      "gUI reverse visible",
+    );
+    rows.value = rows.value.map((row, index) =>
+      index === 2
+        ? { ...row, label: `${row.label} updated`, value: row.value + 17 }
+        : row,
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "gUI update row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
   async scopedDisposal() {
     const container = mountContainer();
     const visible = gui.signal(true);
@@ -341,6 +390,63 @@ const solidImpl = {
     await waitFor(
       () => container.querySelector("li")?.textContent.includes("Row 240"),
       "Solid reverse",
+    );
+    setRows((prev) =>
+      prev.map((row, index) =>
+        index === 2 ? { ...row, label: `${row.label} updated`, value: row.value + 17 } : row,
+      ),
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "Solid update row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    container.remove();
+    return { ms, writes };
+  },
+
+  async keyedReorderPure() {
+    const container = mountContainer();
+    const [rows, setRows] = solid.createSignal(createRows(240));
+    const visible = solid.createMemo(() => rows().slice(0, 10));
+
+    solidWeb.render(
+      () =>
+        solidH(
+          "ul",
+          {},
+          solidH(solid.For, {
+            get each() {
+              return visible();
+            },
+            children: (item, index) =>
+              solidH(
+                "li",
+                {},
+                solidH("span", {}, () => index() + 1),
+                " ",
+                solidH("span", {}, () => item.label),
+                " ",
+                solidH("strong", {}, () => item.value),
+              ),
+          }),
+        ),
+      container,
+    );
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    // Inverte SÓ a janela visível (mesmas 10 chaves): mede a reordenação
+    // em si, não a criação/destruição de linhas.
+    setRows((prev) => [...prev.slice(0, 10).reverse(), ...prev.slice(10)]);
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 10"),
+      "Solid reverse visible",
     );
     setRows((prev) =>
       prev.map((row, index) =>
@@ -477,6 +583,62 @@ const reactImpl = {
     flushSync(() => setRows((prev) => [...prev].reverse()));
     if (!container.querySelector("li")?.textContent.includes("Row 240")) {
       throw new Error("React reverse: primeiro item não é Row 240");
+    }
+    flushSync(() =>
+      setRows((prev) =>
+        prev.map((row, index) =>
+          index === 2 ? { ...row, label: `${row.label} updated`, value: row.value + 17 } : row,
+        ),
+      ),
+    );
+    if (!container.querySelectorAll("li")[2]?.textContent.includes("updated")) {
+      throw new Error("React update row: terceiro item não foi atualizado");
+    }
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    flushSync(() => root.unmount());
+    container.remove();
+    return { ms, writes };
+  },
+
+  async keyedReorderPure() {
+    const container = mountContainer();
+    let setRows;
+    function App() {
+      const [rows, setRowsState] = React.useState(() => createRows(240));
+      setRows = setRowsState;
+      return React.createElement(
+        "ul",
+        null,
+        rows.slice(0, 10).map((row, index) =>
+          React.createElement(
+            "li",
+            { key: row.id },
+            React.createElement("span", null, index + 1),
+            " ",
+            React.createElement("span", null, row.label),
+            " ",
+            React.createElement("strong", null, row.value),
+          ),
+        ),
+      );
+    }
+
+    const root = createRoot(container);
+    flushSync(() => root.render(React.createElement(App)));
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    // Inverte SÓ a janela visível (mesmas 10 chaves): mede a reordenação
+    // em si, não a criação/destruição de linhas.
+    flushSync(() =>
+      setRows((prev) => [...prev.slice(0, 10).reverse(), ...prev.slice(10)]),
+    );
+    if (!container.querySelector("li")?.textContent.includes("Row 10")) {
+      throw new Error("React reverse visible: primeiro item não é Row 10");
     }
     flushSync(() =>
       setRows((prev) =>
@@ -638,6 +800,61 @@ const vueImpl = {
     return { ms, writes };
   },
 
+  async keyedReorderPure() {
+    const container = mountContainer();
+    const rows = vue.ref(createRows(240));
+    const visible = vue.computed(() => rows.value.slice(0, 10));
+    const app = vue.createApp({
+      render: () =>
+        vue.h(
+          "ul",
+          null,
+          visible.value.map((row, index) =>
+            vue.h(
+              "li",
+              { key: row.id },
+              [
+                vue.h("span", null, index + 1),
+                " ",
+                vue.h("span", null, row.label),
+                " ",
+                vue.h("strong", null, row.value),
+              ],
+            ),
+          ),
+        ),
+    });
+    app.mount(container);
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    // Inverte SÓ a janela visível (mesmas 10 chaves): mede a reordenação
+    // em si, não a criação/destruição de linhas.
+    rows.value = [...rows.value.slice(0, 10).reverse(), ...rows.value.slice(10)];
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 10"),
+      "Vue reverse visible",
+    );
+    rows.value = rows.value.map((row, index) =>
+      index === 2 ? { ...row, label: `${row.label} updated`, value: row.value + 17 } : row,
+    );
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "Vue update row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
   async scopedDisposal() {
     const container = mountContainer();
     const visible = vue.ref(true);
@@ -689,6 +906,7 @@ const vueImpl = {
 const scenarios = [
   { key: "textBurst", name: "Batched text burst (5000 writes → 1 flush)" },
   { key: "keyedReorder", name: "Keyed reorder (240 rows, reverse + update 1)" },
+  { key: "keyedReorderPure", name: "Keyed reorder, visible window only (10 rows, reverse + update 1)" },
   { key: "scopedDisposal", name: "Scoped disposal (80 mount/unmount cycles)" },
 ];
 
@@ -756,16 +974,16 @@ writeFileSync(resultsPath, JSON.stringify(results, null, 2));
 
 console.log("\n== Resultados (mediana de 7 rodadas, happy-dom) ==\n");
 console.log(
-  "Framework      | text burst ms | keyed reorder ms | scoped disposal ms | writes (t/a/s) burst | writes (t/a/s) reorder | writes (t/a/s) disposal",
+  "Framework      | text burst ms | keyed reorder ms | pure reorder ms | scoped disposal ms | writes (t/a/s) burst | writes (t/a/s) reorder | writes (t/a/s) pure | writes (t/a/s) disposal",
 );
 console.log(
-  "---------------|---------------|------------------|--------------------|------------------------|--------------------------|--------------------------",
+  "---------------|---------------|------------------|-----------------|--------------------|------------------------|--------------------------|-----------------------|--------------------------",
 );
 for (const impl of impls) {
   const s = results.frameworks[impl.name].scenarios;
   const fmt = (writes) => `${writes.text}/${writes.attribute}/${writes.structure}`;
   console.log(
-    `${impl.name.padEnd(14)} | ${s.textBurst.ms.toFixed(2).padStart(13)} | ${s.keyedReorder.ms.toFixed(2).padStart(16)} | ${s.scopedDisposal.ms.toFixed(2).padStart(18)} | ${fmt(s.textBurst.writes).padStart(22)} | ${fmt(s.keyedReorder.writes).padStart(24)} | ${fmt(s.scopedDisposal.writes).padStart(24)}`,
+    `${impl.name.padEnd(14)} | ${s.textBurst.ms.toFixed(2).padStart(13)} | ${s.keyedReorder.ms.toFixed(2).padStart(16)} | ${s.keyedReorderPure.ms.toFixed(2).padStart(15)} | ${s.scopedDisposal.ms.toFixed(2).padStart(18)} | ${fmt(s.textBurst.writes).padStart(22)} | ${fmt(s.keyedReorder.writes).padStart(24)} | ${fmt(s.keyedReorderPure.writes).padStart(21)} | ${fmt(s.scopedDisposal.writes).padStart(24)}`,
   );
 }
 
