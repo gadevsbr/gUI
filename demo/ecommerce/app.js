@@ -197,7 +197,7 @@ function Home() {
   return html`
     <section class="hero">
       <p class="eyebrow">gUI showcase · store + resource + router</p>
-      <h1>Future Tech Shop</h1>
+      <h1>Future <em>Tech</em> Shop</h1>
       <p class="hero-copy">
         A complete storefront rendered by the gUI runtime alone — deep reactive
         store, async catalog resource, hash routing, keyed lists and a portal
