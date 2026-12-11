@@ -1,5 +1,7 @@
-// Comparativo honesto entre gUI, SolidJS, React 18 e Vue 3 nos MESMOS 3 cenários
-// do benchmark/browser-harness (text burst, keyed reorder, scoped disposal).
+// Comparativo honesto entre gUI, SolidJS, React 18 e Vue 3 nos cenários do
+// benchmark/browser-harness (text burst, keyed reorder, scoped disposal)
+// MAIS 3 cenários realistas (update-in-place, add-remove-one, filter-toggle),
+// que medem padrões de trabalho comuns em apps reais em vez de churn total.
 //
 // Uso:
 //   npm run benchmark:compare
@@ -278,6 +280,164 @@ const guiImpl = {
     return { ms, writes };
   },
 
+  async updateInPlace() {
+    const container = mountContainer();
+    const rows = gui.signal(createRows(240));
+    const visibleRows = gui.computed(() => rows.value.slice(0, 10));
+    const app = gui.createApp(
+      container,
+      () =>
+        gui.html`<ul>
+          ${gui.list(visibleRows, "id", (item, index) =>
+            gui.html`<li>
+              <span>${() => index.value + 1}</span>
+              <span>${() => item.value.label}</span>
+              <strong>${() => item.value.value}</strong>
+            </li>`,
+          )}
+        </ul>`,
+    );
+    await flushTicks();
+
+    // Atualiza 4 linhas EXISTENTES (2 por passada), sem criar nem destruir
+    // nenhum registro: mesmos ids, novos objetos. Mede o custo de atualizar
+    // o que já está montado — o padrão mais comum em apps reais (ex.: preço
+    // que muda, status que vira, contador que incrementa).
+    const update = (indices) =>
+      rows.value.map((row, index) =>
+        indices.includes(index)
+          ? { ...row, label: `${row.label} updated`, value: row.value + 17 }
+          : row,
+      );
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    rows.value = update([2, 7]);
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "gUI update rows 2,7",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[7]?.textContent.includes("updated"),
+      "gUI update rows 2,7 (2)",
+    );
+    rows.value = update([1, 8]);
+    await waitFor(
+      () => container.querySelectorAll("li")[1]?.textContent.includes("updated"),
+      "gUI update rows 1,8",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[8]?.textContent.includes("updated"),
+      "gUI update rows 1,8 (2)",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
+  async addRemoveOne() {
+    const container = mountContainer();
+    const rows = gui.signal(createRows(240));
+    const visibleRows = gui.computed(() => rows.value.slice(0, 10));
+    const app = gui.createApp(
+      container,
+      () =>
+        gui.html`<ul>
+          ${gui.list(visibleRows, "id", (item, index) =>
+            gui.html`<li>
+              <span>${() => index.value + 1}</span>
+              <span>${() => item.value.label}</span>
+              <strong>${() => item.value.value}</strong>
+            </li>`,
+          )}
+        </ul>`,
+    );
+    await flushTicks();
+
+    // Adiciona 1 linha no meio da janela visível e depois a remove: o
+    // padrão real de "chegou um item novo / saiu um item". Uma única
+    // criação e uma única destruição por rodada — não o churn de 10
+    // registros do keyedReorder.
+    const newRow = { id: "row-241", label: "Row 241", value: 723 };
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    rows.value = [...rows.value.slice(0, 5), newRow, ...rows.value.slice(5)];
+    await waitFor(
+      () => container.querySelectorAll("li")[5]?.textContent.includes("Row 241"),
+      "gUI add row",
+    );
+    rows.value = rows.value.filter((row) => row.id !== "row-241");
+    await waitFor(
+      () => ![...container.querySelectorAll("li")].some((li) =>
+        li.textContent.includes("Row 241"),
+      ),
+      "gUI remove row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
+  async filterToggle() {
+    const container = mountContainer();
+    const rows = gui.signal(createRows(240));
+    const showAll = gui.signal(true);
+    // Filtro por valor par: value = (i+1)*3, então valores pares são as
+    // linhas 2, 4, 6, ... — alternar o filtro troca metade da janela
+    // visível (5 registros ficam, 5 saem, 5 entram), sem recriar a lista.
+    const visibleRows = gui.computed(() =>
+      showAll.value
+        ? rows.value.slice(0, 10)
+        : rows.value.filter((row) => row.value % 2 === 0).slice(0, 10),
+    );
+    const app = gui.createApp(
+      container,
+      () =>
+        gui.html`<ul>
+          ${gui.list(visibleRows, "id", (item, index) =>
+            gui.html`<li>
+              <span>${() => index.value + 1}</span>
+              <span>${() => item.value.label}</span>
+              <strong>${() => item.value.value}</strong>
+            </li>`,
+          )}
+        </ul>`,
+    );
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    showAll.value = false;
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 2"),
+      "gUI filter on",
+    );
+    showAll.value = true;
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 1"),
+      "gUI filter off",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
   async scopedDisposal() {
     const container = mountContainer();
     const visible = gui.signal(true);
@@ -456,6 +616,183 @@ const solidImpl = {
     await waitFor(
       () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
       "Solid update row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    container.remove();
+    return { ms, writes };
+  },
+
+  async updateInPlace() {
+    const container = mountContainer();
+    const [rows, setRows] = solid.createSignal(createRows(240));
+    const visible = solid.createMemo(() => rows().slice(0, 10));
+
+    solidWeb.render(
+      () =>
+        solidH(
+          "ul",
+          {},
+          solidH(solid.For, {
+            get each() {
+              return visible();
+            },
+            children: (item, index) =>
+              solidH(
+                "li",
+                {},
+                solidH("span", {}, () => index() + 1),
+                " ",
+                solidH("span", {}, () => item.label),
+                " ",
+                solidH("strong", {}, () => item.value),
+              ),
+          }),
+        ),
+      container,
+    );
+    await flushTicks();
+
+    // Atualiza 4 linhas EXISTENTES (2 por passada), sem criar nem destruir
+    // nenhum registro: mesmos ids, novos objetos.
+    const update = (indices) => (prev) =>
+      prev.map((row, index) =>
+        indices.includes(index)
+          ? { ...row, label: `${row.label} updated`, value: row.value + 17 }
+          : row,
+      );
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    setRows(update([2, 7]));
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "Solid update rows 2,7",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[7]?.textContent.includes("updated"),
+      "Solid update rows 2,7 (2)",
+    );
+    setRows(update([1, 8]));
+    await waitFor(
+      () => container.querySelectorAll("li")[1]?.textContent.includes("updated"),
+      "Solid update rows 1,8",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[8]?.textContent.includes("updated"),
+      "Solid update rows 1,8 (2)",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    container.remove();
+    return { ms, writes };
+  },
+
+  async addRemoveOne() {
+    const container = mountContainer();
+    const [rows, setRows] = solid.createSignal(createRows(240));
+    const visible = solid.createMemo(() => rows().slice(0, 10));
+
+    solidWeb.render(
+      () =>
+        solidH(
+          "ul",
+          {},
+          solidH(solid.For, {
+            get each() {
+              return visible();
+            },
+            children: (item, index) =>
+              solidH(
+                "li",
+                {},
+                solidH("span", {}, () => index() + 1),
+                " ",
+                solidH("span", {}, () => item.label),
+                " ",
+                solidH("strong", {}, () => item.value),
+              ),
+          }),
+        ),
+      container,
+    );
+    await flushTicks();
+
+    const newRow = { id: "row-241", label: "Row 241", value: 723 };
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    setRows((prev) => [...prev.slice(0, 5), newRow, ...prev.slice(5)]);
+    await waitFor(
+      () => container.querySelectorAll("li")[5]?.textContent.includes("Row 241"),
+      "Solid add row",
+    );
+    setRows((prev) => prev.filter((row) => row.id !== "row-241"));
+    await waitFor(
+      () => ![...container.querySelectorAll("li")].some((li) =>
+        li.textContent.includes("Row 241"),
+      ),
+      "Solid remove row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    container.remove();
+    return { ms, writes };
+  },
+
+  async filterToggle() {
+    const container = mountContainer();
+    const [rows, setRows] = solid.createSignal(createRows(240));
+    const [showAll, setShowAll] = solid.createSignal(true);
+    const visible = solid.createMemo(() =>
+      showAll() ? rows().slice(0, 10) : rows().filter((row) => row.value % 2 === 0).slice(0, 10),
+    );
+
+    solidWeb.render(
+      () =>
+        solidH(
+          "ul",
+          {},
+          solidH(solid.For, {
+            get each() {
+              return visible();
+            },
+            children: (item, index) =>
+              solidH(
+                "li",
+                {},
+                solidH("span", {}, () => index() + 1),
+                " ",
+                solidH("span", {}, () => item.label),
+                " ",
+                solidH("strong", {}, () => item.value),
+              ),
+          }),
+        ),
+      container,
+    );
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    setShowAll(false);
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 2"),
+      "Solid filter on",
+    );
+    setShowAll(true);
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 1"),
+      "Solid filter off",
     );
     const ms = performance.now() - startedAt;
     await flushTicks();
@@ -649,6 +986,169 @@ const reactImpl = {
     );
     if (!container.querySelectorAll("li")[2]?.textContent.includes("updated")) {
       throw new Error("React update row: terceiro item não foi atualizado");
+    }
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    flushSync(() => root.unmount());
+    container.remove();
+    return { ms, writes };
+  },
+
+  async updateInPlace() {
+    const container = mountContainer();
+    let setRows;
+    function App() {
+      const [rows, setRowsState] = React.useState(() => createRows(240));
+      setRows = setRowsState;
+      return React.createElement(
+        "ul",
+        null,
+        rows.slice(0, 10).map((row, index) =>
+          React.createElement(
+            "li",
+            { key: row.id },
+            React.createElement("span", null, index + 1),
+            " ",
+            React.createElement("span", null, row.label),
+            " ",
+            React.createElement("strong", null, row.value),
+          ),
+        ),
+      );
+    }
+
+    const root = createRoot(container);
+    flushSync(() => root.render(React.createElement(App)));
+
+    // Atualiza 4 linhas EXISTENTES (2 por passada), sem criar nem destruir
+    // nenhum registro: mesmos ids, novos objetos.
+    const update = (indices) => (prev) =>
+      prev.map((row, index) =>
+        indices.includes(index)
+          ? { ...row, label: `${row.label} updated`, value: row.value + 17 }
+          : row,
+      );
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    flushSync(() => setRows(update([2, 7])));
+    if (!container.querySelectorAll("li")[2]?.textContent.includes("updated")) {
+      throw new Error("React update rows 2,7: terceiro item não foi atualizado");
+    }
+    if (!container.querySelectorAll("li")[7]?.textContent.includes("updated")) {
+      throw new Error("React update rows 2,7: oitavo item não foi atualizado");
+    }
+    flushSync(() => setRows(update([1, 8])));
+    if (!container.querySelectorAll("li")[1]?.textContent.includes("updated")) {
+      throw new Error("React update rows 1,8: segundo item não foi atualizado");
+    }
+    if (!container.querySelectorAll("li")[8]?.textContent.includes("updated")) {
+      throw new Error("React update rows 1,8: nono item não foi atualizado");
+    }
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    flushSync(() => root.unmount());
+    container.remove();
+    return { ms, writes };
+  },
+
+  async addRemoveOne() {
+    const container = mountContainer();
+    let setRows;
+    function App() {
+      const [rows, setRowsState] = React.useState(() => createRows(240));
+      setRows = setRowsState;
+      return React.createElement(
+        "ul",
+        null,
+        rows.slice(0, 10).map((row, index) =>
+          React.createElement(
+            "li",
+            { key: row.id },
+            React.createElement("span", null, index + 1),
+            " ",
+            React.createElement("span", null, row.label),
+            " ",
+            React.createElement("strong", null, row.value),
+          ),
+        ),
+      );
+    }
+
+    const root = createRoot(container);
+    flushSync(() => root.render(React.createElement(App)));
+
+    const newRow = { id: "row-241", label: "Row 241", value: 723 };
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    flushSync(() =>
+      setRows((prev) => [...prev.slice(0, 5), newRow, ...prev.slice(5)]),
+    );
+    if (!container.querySelectorAll("li")[5]?.textContent.includes("Row 241")) {
+      throw new Error("React add row: linha nova não está na posição 6");
+    }
+    flushSync(() => setRows((prev) => prev.filter((row) => row.id !== "row-241")));
+    if (
+      [...container.querySelectorAll("li")].some((li) => li.textContent.includes("Row 241"))
+    ) {
+      throw new Error("React remove row: linha nova continua presente");
+    }
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    flushSync(() => root.unmount());
+    container.remove();
+    return { ms, writes };
+  },
+
+  async filterToggle() {
+    const container = mountContainer();
+    let setShowAll;
+    function App() {
+      const [rows] = React.useState(() => createRows(240));
+      const [showAll, setShowAllState] = React.useState(true);
+      setShowAll = setShowAllState;
+      const visible = showAll
+        ? rows.slice(0, 10)
+        : rows.filter((row) => row.value % 2 === 0).slice(0, 10);
+      return React.createElement(
+        "ul",
+        null,
+        visible.map((row, index) =>
+          React.createElement(
+            "li",
+            { key: row.id },
+            React.createElement("span", null, index + 1),
+            " ",
+            React.createElement("span", null, row.label),
+            " ",
+            React.createElement("strong", null, row.value),
+          ),
+        ),
+      );
+    }
+
+    const root = createRoot(container);
+    flushSync(() => root.render(React.createElement(App)));
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    flushSync(() => setShowAll(false));
+    if (!container.querySelector("li")?.textContent.includes("Row 2")) {
+      throw new Error("React filter on: primeiro item não é Row 2");
+    }
+    flushSync(() => setShowAll(true));
+    if (!container.querySelector("li")?.textContent.includes("Row 1")) {
+      throw new Error("React filter off: primeiro item não é Row 1");
     }
     const ms = performance.now() - startedAt;
     await flushTicks();
@@ -855,6 +1355,185 @@ const vueImpl = {
     return { ms, writes };
   },
 
+  async updateInPlace() {
+    const container = mountContainer();
+    const rows = vue.ref(createRows(240));
+    const visible = vue.computed(() => rows.value.slice(0, 10));
+    const app = vue.createApp({
+      render: () =>
+        vue.h(
+          "ul",
+          null,
+          visible.value.map((row, index) =>
+            vue.h(
+              "li",
+              { key: row.id },
+              [
+                vue.h("span", null, index + 1),
+                " ",
+                vue.h("span", null, row.label),
+                " ",
+                vue.h("strong", null, row.value),
+              ],
+            ),
+          ),
+        ),
+    });
+    app.mount(container);
+    await flushTicks();
+
+    // Atualiza 4 linhas EXISTENTES (2 por passada), sem criar nem destruir
+    // nenhum registro: mesmos ids, novos objetos.
+    const update = (indices) =>
+      rows.value.map((row, index) =>
+        indices.includes(index)
+          ? { ...row, label: `${row.label} updated`, value: row.value + 17 }
+          : row,
+      );
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    rows.value = update([2, 7]);
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelectorAll("li")[2]?.textContent.includes("updated"),
+      "Vue update rows 2,7",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[7]?.textContent.includes("updated"),
+      "Vue update rows 2,7 (2)",
+    );
+    rows.value = update([1, 8]);
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelectorAll("li")[1]?.textContent.includes("updated"),
+      "Vue update rows 1,8",
+    );
+    await waitFor(
+      () => container.querySelectorAll("li")[8]?.textContent.includes("updated"),
+      "Vue update rows 1,8 (2)",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
+  async addRemoveOne() {
+    const container = mountContainer();
+    const rows = vue.ref(createRows(240));
+    const visible = vue.computed(() => rows.value.slice(0, 10));
+    const app = vue.createApp({
+      render: () =>
+        vue.h(
+          "ul",
+          null,
+          visible.value.map((row, index) =>
+            vue.h(
+              "li",
+              { key: row.id },
+              [
+                vue.h("span", null, index + 1),
+                " ",
+                vue.h("span", null, row.label),
+                " ",
+                vue.h("strong", null, row.value),
+              ],
+            ),
+          ),
+        ),
+    });
+    app.mount(container);
+    await flushTicks();
+
+    const newRow = { id: "row-241", label: "Row 241", value: 723 };
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    rows.value = [...rows.value.slice(0, 5), newRow, ...rows.value.slice(5)];
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelectorAll("li")[5]?.textContent.includes("Row 241"),
+      "Vue add row",
+    );
+    rows.value = rows.value.filter((row) => row.id !== "row-241");
+    await vue.nextTick();
+    await waitFor(
+      () => ![...container.querySelectorAll("li")].some((li) =>
+        li.textContent.includes("Row 241"),
+      ),
+      "Vue remove row",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
+  async filterToggle() {
+    const container = mountContainer();
+    const rows = vue.ref(createRows(240));
+    const showAll = vue.ref(true);
+    const visible = vue.computed(() =>
+      showAll.value
+        ? rows.value.slice(0, 10)
+        : rows.value.filter((row) => row.value % 2 === 0).slice(0, 10),
+    );
+    const app = vue.createApp({
+      render: () =>
+        vue.h(
+          "ul",
+          null,
+          visible.value.map((row, index) =>
+            vue.h(
+              "li",
+              { key: row.id },
+              [
+                vue.h("span", null, index + 1),
+                " ",
+                vue.h("span", null, row.label),
+                " ",
+                vue.h("strong", null, row.value),
+              ],
+            ),
+          ),
+        ),
+    });
+    app.mount(container);
+    await flushTicks();
+
+    const observer = startObserving(container);
+    const startedAt = performance.now();
+    showAll.value = false;
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 2"),
+      "Vue filter on",
+    );
+    showAll.value = true;
+    await vue.nextTick();
+    await waitFor(
+      () => container.querySelector("li")?.textContent.includes("Row 1"),
+      "Vue filter off",
+    );
+    const ms = performance.now() - startedAt;
+    await flushTicks();
+    observer.stop();
+
+    const writes = countWrites(observer.records);
+    app.unmount();
+    container.remove();
+    return { ms, writes };
+  },
+
   async scopedDisposal() {
     const container = mountContainer();
     const visible = vue.ref(true);
@@ -907,6 +1586,9 @@ const scenarios = [
   { key: "textBurst", name: "Batched text burst (5000 writes → 1 flush)" },
   { key: "keyedReorder", name: "Keyed reorder (240 rows, reverse + update 1)" },
   { key: "keyedReorderPure", name: "Keyed reorder, visible window only (10 rows, reverse + update 1)" },
+  { key: "updateInPlace", name: "Update in place (10 rows, update 4 existing rows, no create/destroy)" },
+  { key: "addRemoveOne", name: "Add/remove one row (insert 1 row at index 5, then remove it)" },
+  { key: "filterToggle", name: "Filter toggle (show all ↔ even values, half the visible window changes)" },
   { key: "scopedDisposal", name: "Scoped disposal (80 mount/unmount cycles)" },
 ];
 
@@ -973,17 +1655,31 @@ const resultsPath = join(__dirname, "results.json");
 writeFileSync(resultsPath, JSON.stringify(results, null, 2));
 
 console.log("\n== Resultados (mediana de 7 rodadas, happy-dom) ==\n");
+const fmtMs = (value) => value.toFixed(2).padStart(7);
+const fmtW = (writes) => `${writes.text}/${writes.attribute}/${writes.structure}`;
 console.log(
-  "Framework      | text burst ms | keyed reorder ms | pure reorder ms | scoped disposal ms | writes (t/a/s) burst | writes (t/a/s) reorder | writes (t/a/s) pure | writes (t/a/s) disposal",
+  "Framework      |   burst | reorder |   pure  | in-place | add/rem | filter  | disposal",
 );
 console.log(
-  "---------------|---------------|------------------|-----------------|--------------------|------------------------|--------------------------|-----------------------|--------------------------",
+  "---------------|---------|---------|---------|----------|---------|---------|----------",
 );
 for (const impl of impls) {
   const s = results.frameworks[impl.name].scenarios;
-  const fmt = (writes) => `${writes.text}/${writes.attribute}/${writes.structure}`;
   console.log(
-    `${impl.name.padEnd(14)} | ${s.textBurst.ms.toFixed(2).padStart(13)} | ${s.keyedReorder.ms.toFixed(2).padStart(16)} | ${s.keyedReorderPure.ms.toFixed(2).padStart(15)} | ${s.scopedDisposal.ms.toFixed(2).padStart(18)} | ${fmt(s.textBurst.writes).padStart(22)} | ${fmt(s.keyedReorder.writes).padStart(24)} | ${fmt(s.keyedReorderPure.writes).padStart(21)} | ${fmt(s.scopedDisposal.writes).padStart(24)}`,
+    `${impl.name.padEnd(14)} | ${fmtMs(s.textBurst.ms)} | ${fmtMs(s.keyedReorder.ms)} | ${fmtMs(s.keyedReorderPure.ms)} | ${fmtMs(s.updateInPlace.ms)} | ${fmtMs(s.addRemoveOne.ms)} | ${fmtMs(s.filterToggle.ms)} | ${fmtMs(s.scopedDisposal.ms)}`,
+  );
+}
+console.log("\n== Escritas (texto/atributo/estrutura, mediana) ==\n");
+console.log(
+  "Framework      |   burst | reorder |   pure  | in-place | add/rem | filter  | disposal",
+);
+console.log(
+  "---------------|---------|---------|---------|----------|---------|---------|----------",
+);
+for (const impl of impls) {
+  const s = results.frameworks[impl.name].scenarios;
+  console.log(
+    `${impl.name.padEnd(14)} | ${fmtW(s.textBurst.writes).padStart(7)} | ${fmtW(s.keyedReorder.writes).padStart(7)} | ${fmtW(s.keyedReorderPure.writes).padStart(7)} | ${fmtW(s.updateInPlace.writes).padStart(8)} | ${fmtW(s.addRemoveOne.writes).padStart(7)} | ${fmtW(s.filterToggle.writes).padStart(7)} | ${fmtW(s.scopedDisposal.writes).padStart(8)}`,
   );
 }
 

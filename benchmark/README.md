@@ -1,8 +1,10 @@
 # Benchmark comparativo
 
-Os mesmos 4 cenários do `benchmark/browser-harness` (que mede só o gUI no
-navegador), implementados para **gUI, SolidJS, React 18 e Vue 3**, rodando de
-verdade em Node + happy-dom.
+7 cenários implementados para **gUI, SolidJS, React 18 e Vue 3**, rodando de
+verdade em Node + happy-dom: os 4 do `benchmark/browser-harness` (que mede
+só o gUI no navegador) + 3 cenários realistas, adicionados na branch
+`bench/cenarios-realistas` para medir padrões de trabalho comuns em apps
+reais em vez de churn total.
 
 ## Como rodar
 
@@ -30,9 +32,28 @@ pacote publicado).
 3. **Keyed reorder, visible window only** — igual ao anterior, mas inverte
    só a janela visível (as mesmas 10 chaves): mede a reordenação em si,
    com reutilização dos registros.
-3. **Scoped disposal** — subárvore condicional ligada/desligada 80 vezes;
+4. **Scoped disposal** — subárvore condicional ligada/desligada 80 vezes;
    um effect com cleanup conta escopos ativos e descartados (devem terminar
    em 1 ativo / 80 descartados).
+
+### Cenários realistas (branch `bench/cenarios-realistas`)
+
+Mesmos dados base (240 linhas, janela visível de 10) e mesma metodologia.
+A motivação: os cenários 2 e 4 medem churn total e remontagem, não o
+trabalho típico de um app — atualizar dado existente, adicionar/remover
+um item, filtrar uma lista.
+
+5. **Update in place** — lista estável de 10 linhas; atualiza label +
+   value de 4 linhas existentes (2 por passada), sem criar nem destruir
+   nenhum registro. Mede o custo de atualizar o que já está montado — o
+   padrão mais comum em apps reais (preço que muda, status que vira).
+6. **Add/remove one** — insere 1 linha no meio da janela visível
+   (posição 6) e depois a remove. Uma única criação e uma única
+   destruição por rodada: o padrão real de "chegou um item novo / saiu
+   um item", em vez do churn de 10 registros do `keyedReorder`.
+7. **Filter toggle** — alterna um filtro (todas as linhas ↔ só valores
+   pares) que troca metade da janela visível: 5 registros ficam, 5 saem
+   e 5 entram por toggle, sem recriar a lista do zero.
 
 O profile dos cenários 2 e 3 (funções quentes, metodologia e o que foi
 otimizado com base nele) está documentado em
@@ -73,10 +94,76 @@ Faixas observadas nas 4 execuções (mesma máquina, mesma metodologia):
 | pure reorder | 0,57–1,22 ms | 0,48–0,54 ms | 0,47–0,85 ms | 0,89–0,93 ms |
 | scoped disposal | 6,11–10,15 ms | 3,66–5,49 ms | 4,90–6,11 ms | 4,89–5,95 ms |
 
-Números completos (todas as 7 rodadas da última execução) em
-[`results.json`](./results.json). Os resultados antigos (pré-PR #2,
-execução de referência de 2026-12-10) estão nas seções abaixo para
-comparação.
+Números completos (todas as 7 rodadas da última execução, já com os 3
+cenários realistas) em [`results.json`](./results.json). Os resultados
+antigos (pré-PR #2, execução de referência de 2026-12-10) estão nas seções
+abaixo para comparação.
+
+## Cenários realistas (medianas de 4 execuções, 2026-12-10, branch `bench/cenarios-realistas`)
+
+Mesma metodologia (2 aquecimentos + 7 rodadas, mediana), mesma VM, happy-dom.
+Os 4 cenários antigos foram re-medidos no mesmo lote — os valores deles
+nesta tabela vêm destas 4 execuções, não da tabela acima.
+
+| Framework | Versão | update in place (ms) | add/remove one (ms) | filter toggle (ms) | escritas in-place (t/a/e) | escritas add/rem (t/a/e) | escritas filter (t/a/e) |
+|---|---|---|---|---|---|---|---|
+| gUI | 1.3.0 | **0,19** | 0,96 | 1,91 | 8/0/0 | 8/0/4 | 10/0/20 |
+| SolidJS | 1.9.20 | 0,49 | **0,55** | 1,24 | 0/0/8 | 0/0/4 | 0/0/30 |
+| React 18 | 18.3.1 | 0,25 | **0,53** | **1,01** | 8/0/0 | 8/0/4 | 10/0/20 |
+| Vue 3 | 3.5.47 | 0,50 | 0,81 | 1,23 | 0/0/16 | 0/0/20 | 0/0/40 |
+
+Faixas observadas nas 4 execuções (mesma máquina, mesma metodologia):
+
+| Cenário | gUI | SolidJS | React 18 | Vue 3 |
+|---|---|---|---|---|
+| update in place | 0,17–0,19 ms | 0,42–0,52 ms | 0,24–0,33 ms | 0,47–0,57 ms |
+| add/remove one | 0,70–1,12 ms | 0,35–0,74 ms | 0,42–0,74 ms | 0,71–0,82 ms |
+| filter toggle | 1,65–2,91 ms | 1,18–1,79 ms | 0,90–1,74 ms | 1,19–1,37 ms |
+
+Para referência, os 4 cenários antigos nestas mesmas 4 execuções:
+
+| Framework | text burst (ms) | keyed reorder (ms) | pure reorder (ms) | scoped disposal (ms) |
+|---|---|---|---|---|
+| gUI | 0,81 | 2,68 | 0,64 | 5,91 |
+| SolidJS | 0,54 | 1,40 | 0,42 | 6,38 |
+| React 18 | 1,19 | 2,44 | 0,87 | 3,68 |
+| Vue 3 | 0,41 | 1,58 | 1,10 | 4,90 |
+
+Leitura honesta — a diferença encolhe com padrões realistas? **Depende do
+padrão. Não é um sim ou não único:**
+
+- **Update in place: não só encolhe — inverte. O gUI é o mais rápido.**
+  0,19 ms contra 0,49 do Solid, 0,50 do Vue e 0,25 do React — e as faixas
+  nem se sobrepõem com Solid/Vue (gUI 0,17–0,19 vs Solid 0,42–0,52). É o
+  cenário que mais se parece com o trabalho real de um app, e é exatamente
+  onde o modelo fine-grained paga: só os 8 textos mudam no lugar
+  (8/0/0), sem re-render, sem recriar nó. Solid e Vue recriam nós de
+  texto (0/0/8 e 0/0/16) e o React re-renderiza a lista inteira para
+  atualizar 4 linhas.
+- **Add/remove one: a diferença persiste, mas o valor absoluto é pequeno.**
+  gUI 0,96 ms contra 0,53–0,55 de React/Solid e 0,81 do Vue. Uma criação
+  e uma destruição por rodada já bastam para o custo de alocação por
+  registro aparecer (owner + 2 signals + 3 efeitos + template por linha
+  nova) — é a mesma história do `keyedReorder`, em escala realista. Mas
+  a diferença absoluta é ~0,4 ms por um add + um remove.
+- **Filter toggle: a diferença persiste.** gUI 1,91 ms contra 1,01–1,24
+  dos demais. O filtro troca metade da janela (5 cria + 5 destrói por
+  toggle, 10 + 10 por rodada), então o cenário continua sendo
+  churn-dominado — menos extremo que o `keyedReorder` (20 registros por
+  iteração), mas ainda churn. As faixas se sobrepõem nas bordas (gUI
+  1,65 vs React 1,74 no pior caso), então a diferença de ~1,6× é real
+  mas não é folgada.
+- **O que isto muda na conclusão geral:** o `keyedReorder` original
+  (gUI 2,68 ms vs 1,40–2,44) exagerava o problema porque impõe churn
+  total; num padrão de atualização — o mais comum — o gUI vence. Onde
+  há criação de registros, o gUI ainda paga mais por registro que os
+  demais. A pergunta "o gUI é lento?" continua sem resposta única: é o
+  mais rápido atualizando e o mais lento criando. Para um app típico,
+  que atualiza muito mais do que cria, o balanço é favorável ao gUI —
+  mas isso é leitura sobre estes cenários, não medida de app real.
+  Continua valendo: nada aqui prova layout, paint ou produção; o
+  próximo passo para afirmar com autoridade segue sendo o
+  browser-harness.
 
 ## Otimização por profile (branch `perf/profile-reorder-disposal`, 2026-12-10)
 
