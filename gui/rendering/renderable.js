@@ -1,28 +1,30 @@
 import { isArray, isDocumentFragment, isNode } from "../utils/is.js";
 import { disposeTemplateResult, isTemplateResult, toTemplateNodes } from "./templateResult.js";
 
-function combineDisposers(disposers) {
-  if (disposers.length === 0) {
+function combineTemplateDisposers(templateResults) {
+  if (templateResults.length === 0) {
     return null;
   }
 
+  // Uma única closure por normalizeRenderable: antes, cada template result
+  // ganhava uma closure própria (`() => disposeTemplateResult(value)`) e
+  // outra closure combinava todas — agora a lista guarda os resultados e
+  // a closure combinada descarta cada um direto.
   return () => {
-    for (const dispose of disposers) {
-      dispose();
+    for (const templateResult of templateResults) {
+      disposeTemplateResult(templateResult);
     }
   };
 }
 
-function appendRenderable(value, nodes, disposers) {
+function appendRenderable(value, nodes, templateResults) {
   if (value === null || value === undefined || value === false) {
     return;
   }
 
   if (isTemplateResult(value)) {
     nodes.push(...toTemplateNodes(value));
-    disposers.push(() => {
-      disposeTemplateResult(value);
-    });
+    templateResults.push(value);
     return;
   }
 
@@ -38,7 +40,7 @@ function appendRenderable(value, nodes, disposers) {
 
   if (isArray(value)) {
     for (const item of value) {
-      appendRenderable(item, nodes, disposers);
+      appendRenderable(item, nodes, templateResults);
     }
 
     return;
@@ -55,9 +57,9 @@ export function normalizeRenderable(
   } = {},
 ) {
   const nodes = [];
-  const disposers = [];
+  const templateResults = [];
 
-  appendRenderable(value, nodes, disposers);
+  appendRenderable(value, nodes, templateResults);
 
   if (nodes.length === 0 && preserveEmptyComment) {
     nodes.push(document.createComment(commentLabel));
@@ -65,7 +67,7 @@ export function normalizeRenderable(
 
   return {
     nodes,
-    cleanup: combineDisposers(disposers),
+    cleanup: combineTemplateDisposers(templateResults),
   };
 }
 

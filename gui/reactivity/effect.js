@@ -3,23 +3,36 @@ import {
   describeNode,
   disposeSubscriber,
   executeSubscriber,
-  registerDisposable,
 } from "./dependencyGraph.js";
+
+// inspect compartilhado: chamado como `stop.inspect()`, então `this` é a
+// própria função dispose e `this.node` é o nó do subscriber.
+function disposeInspect() {
+  return describeNode(this.node);
+}
 
 function createEffectRunner(run, kind, options = {}) {
   const node = createSubscriberNode(kind, run, options.label);
-  const removeOwnerRegistration = registerDisposable(dispose);
+
+  // Registro direto no Set de disposables do owner, sem registerDisposable:
+  // o remover que ele devolve era uma closure por efeito cuja única função
+  // era apagar o dispose do Set — o dispose faz isso direto via node.owner.
+  // node.owner é o mesmo currentOwner que registerDisposable usaria.
+  const owner = node.owner;
+  if (owner) {
+    owner.disposables ??= new Set();
+    owner.disposables.add(dispose);
+  }
 
   executeSubscriber(node);
 
   function dispose() {
-    removeOwnerRegistration();
+    node.owner?.disposables?.delete(dispose);
     disposeSubscriber(node);
   }
 
-  dispose.inspect = function inspect() {
-    return describeNode(node);
-  };
+  dispose.node = node;
+  dispose.inspect = disposeInspect;
 
   return dispose;
 }

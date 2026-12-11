@@ -1,3 +1,5 @@
+import { disposeOwner } from "../reactivity/dependencyGraph.js";
+
 const TEMPLATE_RESULT = Symbol("gui.template.result");
 
 export function createTemplateResult(fragment, nodes, owner, dispose) {
@@ -8,6 +10,15 @@ export function createTemplateResult(fragment, nodes, owner, dispose) {
     owner,
     dispose,
   };
+}
+
+// dispose compartilhado para resultados cujo descarte é só o owner do
+// template (caso do html()): chamado como `result.dispose()`, então `this`
+// é o próprio resultado. Antes, cada html() alocava uma closure para isso.
+export function disposeTemplateOwner() {
+  if (this.owner) {
+    disposeOwner(this.owner);
+  }
 }
 
 export function isTemplateResult(value) {

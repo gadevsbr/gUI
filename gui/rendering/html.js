@@ -1,7 +1,12 @@
-import { createOwner, disposeOwner, withOwner } from "../reactivity/dependencyGraph.js";
+import { createOwner, withOwner } from "../reactivity/dependencyGraph.js";
 import { setupBindings } from "./bindings.js";
 import { compileTemplate, locateTemplateParts } from "./templateCompiler.js";
-import { createTemplateResult, isTemplateResult, toTemplateNodes } from "./templateResult.js";
+import {
+  createTemplateResult,
+  disposeTemplateOwner,
+  isTemplateResult,
+  toTemplateNodes,
+} from "./templateResult.js";
 
 export function html(strings, ...values) {
   const compiled = compileTemplate(strings);
@@ -18,11 +23,7 @@ export function html(strings, ...values) {
     setupBindings(parts, values);
   }
 
-  return createTemplateResult(fragment, nodes, owner, () => {
-    if (owner) {
-      disposeOwner(owner);
-    }
-  });
+  return createTemplateResult(fragment, nodes, owner, disposeTemplateOwner);
 }
 
 export { isTemplateResult, toTemplateNodes };

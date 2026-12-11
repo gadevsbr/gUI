@@ -71,7 +71,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "benchmark:compare": "NODE_ENV=production node --conditions=browser benchmark/compare.mjs"
+    "benchmark:compare": "NODE_ENV=production node --expose-gc --conditions=browser benchmark/compare.mjs"
   },
   "devDependencies": {
     "@codecov/vite-plugin": "^1.9.1",

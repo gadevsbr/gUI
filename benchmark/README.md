@@ -10,13 +10,30 @@ reais em vez de churn total.
 
 ```bash
 npm run benchmark:compare
-# = NODE_ENV=production node --conditions=browser benchmark/compare.mjs
+# = NODE_ENV=production node --expose-gc --conditions=browser benchmark/compare.mjs
 ```
 
 `--conditions=browser` é necessário para o `solid-js/web` resolver o build de
 cliente; `NODE_ENV=production` faz o React carregar o build de produção.
+`--expose-gc` habilita `global.gc()` para a métrica de memória (ver abaixo).
 Os frameworks comparados são devDependencies do benchmark (não vão para o
 pacote publicado).
+
+Métricas por cenário e framework em `results.json`: `ms` (mediana das 7
+rodadas), `p95` (percentil 95 das 7 rodadas — com n=7 é praticamente o
+máximo, então leia como "pior rodada típica", não como cauda estatística),
+`times` (as 7 rodadas), `memoryMB` (mediana do heapUsed após `global.gc()`
+entre as rodadas — pegada retida em regime estacionário, não pico) e
+`writes` (texto/atributo/estrutura, mediana). **GC não é reportado por
+rodada**: atribuir entradas `gc` do PerformanceObserver à janela curta da
+rodada dá ~0, e o total do cenário dá ~10–14 ms por rodada em TODOS os
+frameworks e cenários (o custo fixo do `gc()` forçado afoga o sinal).
+GC é medido onde é confiável: no CPU profile do loop aquecido
+(`profile.mjs` + `--cpu-prof`, % próprio do garbage collector) — ver
+`profile.md`. O `heapMB` cresce ao longo do processo (de ~22 MB no
+primeiro cenário a ~45–100 MB no último), então ele só é comparável
+antes/depois para o MESMO framework+cenário (mesma posição na ordem de
+execução), não entre frameworks.
 
 ## Cenários (idênticos nos 4 frameworks)
 
@@ -64,8 +81,12 @@ Métrica de escritas: `MutationObserver`, igual para os 4 frameworks
 (`characterData` = texto, `attributes` = atributo, `childList` = estrutura;
 um nó movido dentro do mesmo pai conta como 1 remoção + 1 inserção).
 Metodologia: 2 aquecimentos + 7 rodadas por cenário por framework; o valor
-reportado é a **mediana** das 7 rodadas. Cada rodada monta um container novo
-(o custo de montagem não entra na medida).
+reportado é a **mediana** das 7 rodadas (o `p95` das 7 também está em
+`results.json`). Cada rodada monta um container novo
+(o custo de montagem não entra na medida). Os cenários de lista verificam
+a coluna de índice (`assertRowIndex`, em `compare.mjs`): a posição+1
+exibida tem que acompanhar a posição real da linha — ver a auditoria de
+equivalência abaixo.
 
 ## Ambiente
 
@@ -164,6 +185,217 @@ padrão. Não é um sim ou não único:**
   Continua valendo: nada aqui prova layout, paint ou produção; o
   próximo passo para afirmar com autoridade segue sendo o
   browser-harness.
+
+## Ciclo de vida dos registros (branch `perf/record-lifecycle`, 2026-12-10)
+
+Preservar a arquitetura e otimizar criação/alocação/descarte de registros
+de lista, sem tocar na vantagem em update in place. Cada mudança foi
+medida isoladamente no loop aquecido (`profile.mjs`, 1500 iterações,
+mediana) e no comparativo (3 execuções, mediana das medianas); o loop
+aquecido é o instrumento confiável aqui — o comparativo mede código
+majoritariamente frio e sua variância (±20–30% entre execuções) engole
+ganhos de ~15%.
+
+### O que mudou no runtime (sem mudar API pública)
+
+- **M1 — métodos de signal/computed compartilhados** (`gui/reactivity/signal.js`,
+  `gui/reactivity/computed.js`): cada `signal()` alocava 6 closures
+  (get/set value, set, update, peek, inspect) e cada `computed()` 3 —
+  12 closures por registro de lista só nos 2 signals. Agora são funções
+  de módulo compartilhadas via `this.__node` (a API continua sendo
+  chamada como método; mesmas chaves próprias enumeráveis, na mesma
+  ordem; `__node` continua não-enumerável).
+- **M2 — registro do dispose direto no owner** (`gui/reactivity/effect.js`,
+  `gui/reactivity/computed.js`): `registerDisposable` devolvia uma
+  closure removedora por efeito/computed cuja única função era apagar o
+  dispose do Set — o dispose faz isso direto via `node.owner`. `inspect`
+  do dispose virou função compartilhada (`this.node`). 2 closures a
+  menos por efeito.
+- **M3 — a fila do scheduler guarda o nó, não uma closure `job`**
+  (`gui/core/scheduler.js`, `gui/reactivity/dependencyGraph.js`):
+  cada subscriber alocava `node.job = () => flushSubscriber(node)` (+
+  `job.node`). O scheduler agora recebe o nó e chama `flushSubscriber`
+  direto (o import circular com `dependencyGraph` já existia via
+  `notifySubscriberError`). 1 closure a menos por subscriber, e um
+  nível a menos de chamada por job no flush.
+- **M4 — `normalizeRenderable` sem closure por template**
+  (`gui/rendering/renderable.js`): cada template result ganhava uma
+  closure própria (`() => disposeTemplateResult(value)`) mais a closure
+  combinada — agora a lista guarda os resultados e uma única closure
+  combinada descarta cada um.
+- **M5 — dispose do template compartilhado** (`gui/rendering/templateResult.js`,
+  `gui/rendering/html.js`): o dispose do `html()` era uma closure por
+  instanciação (`() => disposeOwner(owner)`) — agora é a função
+  compartilhada `disposeTemplateOwner`, chamada como método do resultado
+  (`this.owner`). Os disposers de `context.js` e `portal.js` fazem mais
+  que descartar o owner e mantêm as closures próprias.
+
+### Antes/depois por mudança — loop aquecido (ms por ciclo/iteração)
+
+| Estado | add/remove | filter | keyed reorder |
+|---|---|---|---|
+| baseline (`bench/cenarios-realistas`) | 0,337 | 0,748 | 0,881 |
+| + M1 | 0,313 | 0,706 | 0,848 |
+| + M2 | ~0,31 | 0,695 | ~0,90 (ruído) |
+| + M3 | **0,276** | **0,648** | **0,715** |
+| + M4+M5 (final) | 0,282 | 0,641 | 0,710 |
+
+GC no CPU profile (% próprio do garbage collector, loop aquecido):
+filter 21,5% → ~6–7% (3 execuções: 6,2 / 5,6 / 5,5 / 7,0);
+reorder ~30% (sem mudança — continua dominado pelo churn de 20
+registros/iteração); add/remove ~8–11% (sem mudança). O ganho de GC
+está no filter, o cenário que o profile apontava como dominado por GC.
+
+### Antes/depois — comparativo (mediana de 3 execuções, happy-dom)
+
+| Framework | burst | reorder | pure | in-place | add/rem | filter | disposal |
+|---|---|---|---|---|---|---|---|
+| gUI antes | 0,96 | 2,07 | 0,91 | 0,41 | 0,89 | 1,68 | 4,59 |
+| gUI depois | 0,42 | 2,40 | 0,92 | 0,46 | 1,00 | 1,99 | 4,77 |
+| SolidJS* | 0,27 | 1,56 | 0,93 | 1,34 | 1,22 | 1,45 | 4,40 |
+| React 18 | 1,47 | 1,69 | 1,09 | 0,51 | 1,13 | 2,28 | 8,06 |
+| Vue 3 | 1,29 | 1,82 | 1,66 | 1,15 | 1,77 | 2,15 | 8,12 |
+
+\* SolidJS mudou de construção (ver auditoria abaixo) — os números dele
+não são comparáveis com a tabela do PR #4.
+Leitura honesta: **o comparativo não se moveu além da variância** — os
+ganhos do loop aquecido (−12 a −19%) não aparecem aqui, porque o
+comparativo mede código frio e a variância entre execuções (±20–30%) é
+maior que o ganho. Nesta bateria o gUI segue o mais rápido atualizando
+in place (0,46 ms; React 0,51, Vue 1,15, Solid 1,34) e fica no meio do
+pelotão em add/remove (1,00 ms) e filter (1,99 ms); continua o mais
+lento no keyed reorder (2,40 ms — cenário dominado pelo churn de 20
+registros por rodada), mesma conclusão do PR #4. O `heapMB` retido do
+gUI não mudou (burst 22,51 MB antes e depois; filter 43,55 → 43,58 MB):
+as mudanças reduzem alocação transiente (lixo por registro), não pegada
+retida — coerente com a queda do GC% no loop aquecido.
+p95 (mediana de 3 execuções) está em `results.json`: com n=7 o p95 é
+praticamente o pior round, e no VM compartilhado rounds isolados chegam
+a 40–60 ms (pausas de GC/roubo de CPU) em qualquer framework — não é
+sinal de framework e não deve ser lido como tal.
+
+### Descarte (revisado, não mexido)
+
+`disposeOwner` continua ~1% do tempo próprio no profile; o grosso do
+custo de descarte é `removeNodes` (DOM) e a remontagem. Nenhuma mudança
+aqui — não havia dado novo sustentando mexer.
+
+### Revertido e por quê
+
+- **M6 — owner do registro como owner do template** (ambient
+  `withTemplateOwner`): 1 owner a menos por registro, mas o loop
+  aquecido não se moveu (add/remove 0,276 → 0,28; filter 0,648 → 0,65;
+  reorder 0,715 → 0,696) e o GC% já estava baixo. O ganho não
+  compensava um novo mecanismo ambiente no core — revertido.
+- **M7 — `insertNodesBefore` com DocumentFragment** (`domUpdater.js`):
+  1 insert por registro em vez de ~10. **Piorou** no loop aquecido
+  (+22% add/remove, +34% filter, +35% reorder) — o fragmento é mais
+  caro que os inserts diretos no happy-dom. Revertido. Em navegador
+  real o resultado pode diferir; não afirmar sem medir lá.
+
+Também descartado sem implementar (ver `profile.md`): owner de branch
+por execução de binding (1 owner + closure por flush de texto — o
+mecanismo lazy exigiria mudar o core, ganho pequeno); ids internos
+preguiçosos; reutilizar Map/Set em `reconcileRecords` (já descartado no
+PR #3, re-confirmado: `reconcileRecords` é 0,7–1,2% próprio).
+
+## Auditoria de equivalência dos cenários (2026-12-10)
+
+**Achado — o Solid media menos trabalho que os demais (e exibia índice
+errado).** Nos cenários em que as posições mudam com mappings
+reutilizados (pure reorder, add/remove, filter toggle), a coluna de
+índice (`index() + 1`) do Solid ficava travada no valor inicial: após
+inserir uma linha no meio, duas linhas mostravam "6" e nenhuma mostrava
+"10"; após filtrar, as 5 linhas sobreviventes mostravam 2/4/6/8/10 em
+vez de 1/2/3/4/5; após inverter a janela, a primeira linha (Row 10)
+mostrava "10" em vez de "1". (Keyed reorder e update in place não eram
+afetados: no primeiro a janela inteira é trocada por mappings novos,
+no segundo os índices não mudam.) Os `waitFor` do comparativo só
+verificavam rótulos ("Row 241", "Row 2"), então o benchmark passava
+medindo um Solid que fazia menos trabalho de DOM (0 escritas de texto
+no add/remove, contra 8 do gUI/React) e renderizava o resultado errado.
+
+Causa (verificada em 3 experimentos isolados + leitura do código do
+Solid 1.9.20): o sinal de índice em si atualiza corretamente — efeitos
+comuns observam o valor novo, e um `createEffect` manual atualizando o
+texto exibe os índices certos. O problema é específico ao filho-função
+do `solid-js/h` dentro de `<For>`: o `h()` é lazy (devolve um thunk
+`$ELEMENT`), o thunk só é invocado durante o `insert` do pai, e o
+efeito de texto criado pelo `insert` fica owned pelo efeito de insert
+do pai; no re-run do pai, o `cleanNode` recursivo o mata (`state = 0`)
+e ele nunca mais roda. Em JSX compilado o `insert` roda dentro do
+`mapper` (owner = root do mapping) e sobrevive — a construção com `h()`
+do benchmark não era equivalente ao JSX.
+
+**Correção aplicada em `compare.mjs`:** as linhas do `<For>` agora são
+construídas com o thunk do `h()` invocado **dentro do `mapFn`** —
+`solidH("li", ...)()` em vez de `solidH("li", ...)` (ver o comentário
+no início da seção do SolidJS em `compare.mjs`). O thunk avaliado no
+`mapFn` faz o `insert` rodar dentro do `mapper` (owner = root do
+mapping, como no JSX compilado) e o efeito de texto do índice
+sobrevive às reconciliações — o índice é atualizado no lugar
+(`text.data`, characterData — mesmo perfil de escrita do gUI/React).
+Uma variante com span manual + `createEffect`/`createRenderEffect` foi
+testada e descartada: funciona, mas desvia do caminho do `h()` (o
+efeito de usuário dispara o texto após a inserção, mudando o perfil de
+escrita) sem vantagem medida. E `assertRowIndex` agora verifica a
+coluna de índice nos 4 frameworks em todos os cenários que mudam
+posição (traversal direta, sem `querySelectorAll`, para não pesar na
+janela medida — a primeira versão com `querySelectorAll` custava
+~0,1 ms por rodada e inflou os números do gUI).
+
+Escritas do Solid antes → depois da correção (mediana):
+
+| Cenário | antes (t/a/e) | depois (t/a/e) |
+|---|---|---|
+| keyed reorder | 0/0/22 | 0/0/22 (não afetado — mappings novos) |
+| pure reorder | 0/0/20 | 10/0/20 |
+| update in place | 0/0/8 | 0/0/8 (não afetado — índices não mudam) |
+| add/remove one | 0/0/4 | 8/0/4 |
+| filter toggle | 0/0/30 | 10/0/30 |
+
+(O `update in place` do Solid mede mais lento que no PR #4 nesta
+bateria (0,49 → ~0,9–1,3 ms), mas **não é efeito da correção**: no
+in-place os índices não mudam e as escritas são idênticas antes e
+depois (0/0/8). Um teste A/B isolado (thunk lazy vs. thunk eager, 7
+rodadas cada, 2 alternâncias) mediu ambas as variantes entre 0,40 e
+1,06 ms conforme o momento — ou seja, a diferença é ruído do VM
+compartilhado, não do fix. Reportado aqui por honestidade: o número
+do Solid nesse cenário tem banda larga nesta VM.)
+
+**Diferenças estruturais inevitáveis (documentadas, não equalizadas):**
+
+- **Texto vs. estrutura não é comparável 1:1.** gUI e React atualizam
+  `node.data` no lugar (1 escrita de texto); Vue recria o nó de texto
+  (`textContent` no pai = 1 remoção + 1 inserção = 2 escritas de
+  estrutura por texto); Solid, no update in place, recria o mapping da
+  linha alterada (o objeto muda de identidade) — o texto do rótulo/valor
+  some como estrutura, e o índice é definido na criação do mapping
+  (antes da inserção — sem escrita de texto).
+  O total de mutações e o trabalho lógico são os comparáveis; a divisão
+  texto/estrutura reflete detalhe de implementação.
+- **Update in place:** gUI 8/0/0, React 8/0/0, Vue 0/0/16, Solid 0/0/8.
+  Mesmo trabalho lógico (4 linhas, rótulo + valor), 4 mecanismos.
+- **Add/remove one:** gUI/React/Solid 8/0/4, Vue 0/0/20. Os 8 textos
+  são os 4 índices que mudam por operação (×2 operações); a linha nova
+  tem o índice definido na criação. Vue: 4 índices × 2 escritas de
+  estrutura × 2 operações + 4 de estrutura da linha = 20.
+- **Filter toggle:** gUI/React 10/0/20, Vue 0/0/40, Solid 10/0/30.
+  Mesma leitura: 10 índices que mudam (5 por toggle × 2) + 10 criações
+  + 10 destruições; o Solid tem 10 escritas de estrutura a mais que
+  gUI/React (perfil de escrita ao remover/criar mappings — não
+  investigado a fundo).
+- **Disposal:** Solid faz 320 mutações de estrutura contra 160 dos
+  demais (placeholder de texto vazio removido/inserido a cada ciclo).
+  Comportamento correto, não bug — mas o dobro de trabalho no DOM.
+- **gUI tem 2 nós de texto de whitespace a mais por linha** que Solid
+  (template indentado) — só afeta o custo de clonagem na montagem, fora
+  da janela medida.
+
+Conclusão da auditoria: com a correção do Solid e as asserções de
+índice, os 7 cenários medem o mesmo trabalho lógico nos 4 frameworks.
+O que continua diferindo é o perfil de escrita no DOM (texto no lugar
+vs. recriação de nó), documentado acima.
 
 ## Otimização por profile (branch `perf/profile-reorder-disposal`, 2026-12-10)
 
