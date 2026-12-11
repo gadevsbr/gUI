@@ -2,9 +2,11 @@
 
 All notable changes to gUI will be documented in this file.
 
-## Unreleased
+## 1.0.0
 
 ### Changed
+
+- **Marco zero no npm**: o gUI recomeça no npm como `@gadevsbrazil/gui`, numa conta nova, e esta 1.0.0 é o ponto de partida dessa nova fase. Ela contém todo o trabalho do projeto até aqui — incluindo tudo o que estava registrado abaixo como 1.3.0, que nunca chegou a ser publicado. O repositório no GitHub continua o mesmo (`gadevsbr/gUI`); só o pacote npm muda. O pacote antigo, `@bragamateus/gui` (publicado até a 1.2.5), será depreciado apontando para `@gadevsbrazil/gui`, sem ser despublicado — quem já depende dele continua funcionando, mas instalações novas devem usar o nome novo: `npm install @gadevsbrazil/gui`.
 
 - **Website and demos refreshed**: the GitHub Pages home/docs, runtime demo, e-commerce showcase, and browser benchmark harness now share a "bench instrument" identity — signal-green/amber channels on warm ink, oscilloscope graticule, Archivo + Instrument Serif + IBM Plex Mono, sharp-cornered plates with registration ticks and instrument-key buttons — while remaining built entirely with the gUI runtime. The home adds a theme toggle, measured happy-dom benchmark snapshot with explicit caveats, honest limits, and updated API coverage; the runtime demo makes DOM-write types and keyed/disposal behavior easier to inspect; the e-commerce demo improves catalog/cart states and checkout feedback; the benchmark harness adds update-in-place, add/remove-one, and filter-toggle scenarios alongside the original microcases. The runtime demo also normalizes its cross-page links for the published `/demo/` layout, so home, e-commerce, and benchmark navigation works both locally and on GitHub Pages.
 

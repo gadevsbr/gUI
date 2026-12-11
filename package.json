@@ -1,12 +1,16 @@
 {
-  "name": "@bragamateus/gui",
-  "version": "1.3.0",
+  "name": "@gadevsbrazil/gui",
+  "version": "1.0.0",
   "description": "Minimal performance-first UI runtime with fine-grained reactivity and direct DOM bindings.",
   "license": "MIT",
   "author": "Mateus Braga",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gadevsbr/gUI.git"
+  },
+  "homepage": "https://gadevsbr.github.io/gUI/",
+  "bugs": {
+    "url": "https://github.com/gadevsbr/gUI/issues"
   },
   "type": "module",
   "keywords": [

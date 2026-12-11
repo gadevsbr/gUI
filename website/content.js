@@ -112,22 +112,22 @@ export const gettingStartedSteps = [
   {
     title: "Install and import the runtime",
     body: "gUI ships as an ESM package with its public API exposed from a single root entrypoint.",
-    code: `npm install @bragamateus/gui`,
+    code: `npm install @gadevsbrazil/gui`,
   },
   {
     title: "Create precise state primitives",
     body: "Use `signal()` for raw mutable state and `computed()` for lazy cached derivations.",
-    code: `import { signal, computed } from "@bragamateus/gui";\n\nconst count = signal(0);\nconst doubled = computed(() => count.value * 2);`,
+    code: `import { signal, computed } from "@gadevsbrazil/gui";\n\nconst count = signal(0);\nconst doubled = computed(() => count.value * 2);`,
   },
   {
     title: "Render with `html` and direct bindings",
     body: "Read source values directly in the template for stable bindings, or wrap richer expressions in getters or computeds.",
-    code: `import { html } from "@bragamateus/gui";\n\nfunction Counter() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <p>\${doubled.value}</p>\n    </section>\n  \`;\n}`,
+    code: `import { html } from "@gadevsbrazil/gui";\n\nfunction Counter() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <p>\${doubled.value}</p>\n    </section>\n  \`;\n}`,
   },
   {
     title: "Mount once and update in place",
     body: "Components execute once to create DOM and bindings. Event listeners mutate signals; the runtime updates only the affected slots.",
-    code: `import { createApp } from "@bragamateus/gui";\n\ncreateApp("#app", Counter);`,
+    code: `import { createApp } from "@gadevsbrazil/gui";\n\ncreateApp("#app", Counter);`,
   },
 ];
 
@@ -582,7 +582,7 @@ export const apiReference = [
     ],
   },
   {
-    name: 'createInspector(options?) from "@bragamateus/gui/devtools"',
+    name: 'createInspector(options?) from "@gadevsbrazil/gui/devtools"',
     category: "Debugging",
     summary: "Mounts the official gUI visual inspector with update overlays and a runtime timeline.",
     details: [
@@ -689,7 +689,7 @@ export const faqItems = [
   },
   {
     question: "How do I prove that only exact nodes changed?",
-    answer: 'Use `createInspector()` from `@bragamateus/gui/devtools` for the visual overlay, or `subscribeDomUpdates()` / `setDomUpdateHook()` when you want the raw event stream. The playground on this site demonstrates that pattern.',
+    answer: 'Use `createInspector()` from `@gadevsbrazil/gui/devtools` for the visual overlay, or `subscribeDomUpdates()` / `setDomUpdateHook()` when you want the raw event stream. The playground on this site demonstrates that pattern.',
   },
   {
     question: "What are the honest limits today?",
@@ -710,9 +710,9 @@ export const faqItems = [
 ];
 
 export const codeSamples = {
-  install: `npm install @bragamateus/gui`,
-  cdn: `<!-- No npm, no build step, no toolchain -->\n<script type="module">\nimport { signal, html, createApp } from "https://esm.sh/@bragamateus/gui";\n\nconst count = signal(0);\n\nfunction App() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <button on:click=\${() => (count.value += 1)}>+1</button>\n    </section>\n  \`;\n}\n\ncreateApp("#app", App);\n</script>`,
-  starter: `import { createApp, signal, computed, html } from "@bragamateus/gui";\n\nconst count = signal(0);\nconst doubled = computed(() => count.value * 2);\n\nfunction App() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <p>\${doubled.value}</p>\n      <button on:click=\${() => (count.value += 1)}>Increment</button>\n    </section>\n  \`;\n}\n\ncreateApp("#app", App);`,
+  install: `npm install @gadevsbrazil/gui`,
+  cdn: `<!-- No npm, no build step, no toolchain -->\n<script type="module">\nimport { signal, html, createApp } from "https://esm.sh/@gadevsbrazil/gui";\n\nconst count = signal(0);\n\nfunction App() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <button on:click=\${() => (count.value += 1)}>+1</button>\n    </section>\n  \`;\n}\n\ncreateApp("#app", App);\n</script>`,
+  starter: `import { createApp, signal, computed, html } from "@gadevsbrazil/gui";\n\nconst count = signal(0);\nconst doubled = computed(() => count.value * 2);\n\nfunction App() {\n  return html\`\n    <section>\n      <h1>\${count.value}</h1>\n      <p>\${doubled.value}</p>\n      <button on:click=\${() => (count.value += 1)}>Increment</button>\n    </section>\n  \`;\n}\n\ncreateApp("#app", App);`,
   runtimeRules: `// gUI runtime rules\n// 1. Components run once.\n// 2. State changes update exact bindings.\n// 3. Use computed() or getters for richer reactive expressions.\n// 4. Effects are for side effects, not rerendering.`,
 };
 

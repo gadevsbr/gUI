@@ -586,7 +586,7 @@ function App() {
             ${() => (siteDevtoolsEnabled.value ? "Disable Devtools" : "Enable Devtools")}
           </button>
           <a class="ghost-button" href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">GitHub</a>
-          <a class="ghost-button" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">npm</a>
+          <a class="ghost-button" href="https://www.npmjs.com/package/@gadevsbrazil/gui" target="_blank" rel="noreferrer">npm</a>
           <a class="ghost-button" href="./demo/">Runtime Demo</a>
           <a class="ghost-button" href="./demo/ecommerce/">Ecommerce Demo</a>
           <a class="ghost-button" href="./benchmark/">Benchmark</a>
@@ -631,9 +631,9 @@ function App() {
                   <span>Source, issues, and the runtime this page is running.</span>
                 </div>
               </a>
-              <a class="detail-link" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">
+              <a class="detail-link" href="https://www.npmjs.com/package/@gadevsbrazil/gui" target="_blank" rel="noreferrer">
                 <div>
-                  <strong>npm — @bragamateus/gui</strong>
+                  <strong>npm — @gadevsbrazil/gui</strong>
                   <span>Install the package, or import it from a CDN with no build step.</span>
                 </div>
               </a>
@@ -670,8 +670,8 @@ function App() {
                 write it makes. This page is built with it.
               </p>
               <div class="hero-install" aria-label="Install gUI from npm">
-                <span><span class="prompt">$</span> npm install @bragamateus/gui</span>
-                <a href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">npm</a>
+                <span><span class="prompt">$</span> npm install @gadevsbrazil/gui</span>
+                <a href="https://www.npmjs.com/package/@gadevsbrazil/gui" target="_blank" rel="noreferrer">npm</a>
                 <a href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">GitHub</a>
               </div>
               <div class="hero-actions">
@@ -1100,8 +1100,8 @@ function App() {
               <a class="ghost-button" href="https://github.com/gadevsbr/gUI" target="_blank" rel="noreferrer">
                 GitHub
               </a>
-              <a class="ghost-button" href="https://www.npmjs.com/package/@bragamateus/gui" target="_blank" rel="noreferrer">
-                npm @bragamateus/gui
+              <a class="ghost-button" href="https://www.npmjs.com/package/@gadevsbrazil/gui" target="_blank" rel="noreferrer">
+                npm @gadevsbrazil/gui
               </a>
             </div>
           </section>
