@@ -63,6 +63,67 @@ Faixa observada em 4 execuções seguidas (mesma máquina, mesma metodologia):
 
 Números completos (todas as 7 rodadas) em [`results.json`](./results.json).
 
+## Otimizações do caminho quente (branch `perf/caminho-quente`, 2026-12-10)
+
+O que mudou no runtime (sem mudar API pública nem formato dos eventos):
+
+- **Eventos de runtime lazy** (`gui/reactivity/dependencyGraph.js`): o
+  payload de `signal:write` / `computed:refresh` / `subscriber:flush` /
+  `subscriber:cleanup` / `computed:invalidate` / `owner:dispose` /
+  `subscriber:dispose` só é montado quando há listeners — antes, cada
+  escrita de signal alocava `describeRuntimeNode` + `Array.from` + map
+  mesmo sem ninguém ouvindo. `performance.now()` para medir duração
+  também só é chamado com listeners ativos.
+- **Sem `Array.from` no caminho quente**: `invalidateSubscribers` itera
+  o Set direto; `disposeOwner` itera filhos e disposables direto
+  (descartar o item atual durante a iteração de Set é seguro).
+- **`captureSourceVersions` por reconciliação**: o Map de versões
+  sobrevive entre execuções (antes era limpo e remontado 2 vezes por
+  execução); só entram dele saem as fontes que deixaram de ser
+  rastreadas e só são atualizadas as versões que mudaram.
+- **Owners com coleções lazy**: `children` / `disposables` / `contexts`
+  nascem `null` e só são alocados no primeiro uso.
+- **Emit de DOM com guarda no call site** (`gui/rendering/domUpdater.js`):
+  sem instrumentação, nem o literal do payload é alocado.
+
+Antes/depois — mediana de 4 execuções (cada uma, mediana de 7 rodadas),
+mesma metodologia e mesma VM:
+
+| Cenário | gUI antes (ms) | gUI depois (ms) | Ganho | Estimativa dada antes | Veredito |
+|---|---|---|---|---|---|
+| text burst | 1,99 | 0,75 | **2,65×** | 0,5–1,0 ms | **confirmada** |
+| keyed reorder | 2,75 | 2,76 | 1,00× | −20–40% | **refutada — não moveu** |
+| scoped disposal | 6,44 | 5,42 | 1,19× | −30–50% | **parcial — menor que o estimado** |
+
+Faixas observadas nas 4 execuções de cada lado:
+
+| Cenário | gUI antes | gUI depois | SolidJS | React 18 | Vue 3 |
+|---|---|---|---|---|---|
+| text burst | 1,90–2,53 ms | 0,72–0,80 ms | 0,29–0,93 ms | 0,41–0,79 ms | 0,31–0,76 ms |
+| keyed reorder | 2,37–5,20 ms | 2,33–3,13 ms | 1,23–2,52 ms | 1,26–2,36 ms | 1,12–2,46 ms |
+| scoped disposal | 6,10–8,47 ms | 4,70–6,44 ms | 3,63–8,84 ms | 4,98–7,41 ms | 3,90–6,48 ms |
+
+Leitura honesta do antes/depois:
+
+- **Text burst: ganho real e grande.** De ~2,0 ms para ~0,75 ms — o gUI
+  saiu de 4–7× mais lento que os demais para a mesma faixa deles
+  (0,4–0,9 ms). O custo dominante era mesmo a alocação do payload de
+  evento por escrita, como diagnosticado. As contagens de escritas não
+  mudaram (1/0/0): o mesmo trabalho de DOM, menos overhead.
+- **Keyed reorder: não moveu.** O custo dominante aqui é mover nós no DOM
+  e reconciliar a lista, não a invalidação/eventos. A estimativa de
+  −20–40% estava errada. Para ganhar aqui, o trabalho teria de ser na
+  reconciliação da lista ou no compilador — fora deste escopo.
+- **Scoped disposal: ganho pequeno, inconclusivo.** De ~6,4 ms para
+  ~5,4 ms (−16%), mas a variância entre execuções é maior que o ganho
+  (o próprio Solid variou 3,63–8,84 ms entre execuções). Não dá para
+  afirmar o ganho com estes números; precisaria de medição em navegador
+  real.
+- **Piso de ruído:** a mediana do próprio Solid no burst foi 0,45 ms
+  num lote e 0,86 ms no outro, sem nenhuma mudança no Solid — a VM
+  compartilhada move os tempos. Diferenças menores que ~2× entre
+  execuções não são conclusivas em happy-dom.
+
 ## Leitura honesta
 
 - **Ninguém está numa liga diferente.** Nos 3 cenários, os 4 ficam entre

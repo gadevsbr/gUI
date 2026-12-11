@@ -13,6 +13,15 @@ All notable changes to gUI will be documented in this file.
 - **DOM instrumentation is now lazy**: with no `setDomUpdateHook` listener and no inspector subscribers, `emit()` returns before building the event object or calling `describeActiveExecution()`, and `removeNodes` no longer calls `getBoundingClientRect()` per removed node. Instrumentation only costs when it is actually active.
 - **Template attribute interpolation**: partial attribute values now work — `class="btn ${...}"` is reactive in v1. The parser uses a quote-aware scanner that ignores `<`/`>` inside quoted attribute values, and an apostrophe in text (e.g. `It's`) can no longer open a phantom attribute value. A second interpolation in the same attribute value is resolved once as static text with a clear warning instead of silently breaking. Interpolations that cannot be located (e.g. inside a comment or `<script>`/`<style>`) now warn loudly instead of silently disappearing.
 
+### Performance
+
+- **Hot-path: lazy runtime events**: with no runtime listeners subscribed, signal writes, computed refreshes and subscriber flushes no longer build event payloads (`describeRuntimeNode`, `Array.from` + map over sources) or call `performance.now()` — the work only happens when the inspector/devtools are actually listening. Event format is unchanged.
+- **Hot-path: no `Array.from` in invalidation/disposal**: `invalidateSubscribers` and `disposeOwner` iterate the Sets directly instead of copying them on every write/dispose.
+- **Hot-path: version snapshotting by reconciliation**: `captureSourceVersions` no longer clears and rebuilds the whole Map on every execution — it deletes stale entries and only updates versions that changed.
+- **Hot-path: lazy owner collections**: `children` / `disposables` / `contexts` of an owner start as `null` and are only allocated on first use.
+- **Hot-path: DOM emit guarded at the call site**: `setTextContent`, `setAttributeValue`, `insertNodesBefore`, `appendNodes` and `removeNodes` no longer allocate the event payload object when nobody is observing DOM updates.
+- **Benchmark, before → after** (median of 4 runs, each median of 7 rounds, happy-dom): text burst 1,99 → **0,75 ms (2,65×)** — confirmed the 0,5–1,0 ms estimate, now in the same band as React/Vue/Solid; keyed reorder 2,75 → 2,76 ms (**no change** — the −20–40% estimate was wrong, cost is dominated by DOM moves); scoped disposal 6,44 → 5,42 ms (**1,19×**, below the −30–50% estimate and within VM variance). Details and variance notes in `benchmark/README.md`.
+
 ### Added
 
 - **`ErrorBoundary({ fallback, children })`**: a minimal error boundary for templates. If rendering the children throws synchronously, or an effect inside the subtree throws during the flush, the subtree is disposed and `fallback` renders instead. `fallback` can be a static value or a function that receives the error.

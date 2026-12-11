@@ -95,6 +95,40 @@ describe("effect()", () => {
     expect(results).toEqual([11, 12, 22]);
   });
 
+  it("troca de dependência condicional: fonte antiga deixa de disparar, nova passa a disparar", async () => {
+    // Exercita a reconciliação de sourceVersions: ao trocar de fonte, a
+    // entrada da fonte antiga deve sumir do snapshot — senão o effect
+    // voltaria a disparar (ou deixaria de disparar) errado.
+    const flag = signal(true);
+    const a = signal("a0");
+    const b = signal("b0");
+    const calls = [];
+
+    effect(() => {
+      calls.push(flag.value ? a.value : b.value);
+    });
+
+    expect(calls).toEqual(["a0"]);
+
+    a.value = "a1";
+    await Promise.resolve();
+    expect(calls).toEqual(["a0", "a1"]);
+
+    flag.value = false;
+    await Promise.resolve();
+    expect(calls).toEqual(["a0", "a1", "b0"]);
+
+    // a não é mais dependência: não dispara
+    a.value = "a2";
+    await Promise.resolve();
+    expect(calls).toEqual(["a0", "a1", "b0"]);
+
+    // b agora é dependência: dispara
+    b.value = "b1";
+    await Promise.resolve();
+    expect(calls).toEqual(["a0", "a1", "b0", "b1"]);
+  });
+
   it("efeitos aninhados: effect interno re-executa independentemente", async () => {
     const outer = signal(0);
     const inner = signal(0);
