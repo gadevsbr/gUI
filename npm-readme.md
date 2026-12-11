@@ -1,6 +1,6 @@
 # gUI
 
-[![npm version](https://img.shields.io/npm/v/%40bragamateus%2Fgui?label=npm)](https://www.npmjs.com/package/@bragamateus/gui)
+[![npm version](https://img.shields.io/npm/v/%40gadevsbr%2Fgui?label=npm)](https://www.npmjs.com/package/@gadevsbr/gui)
 [![license](https://img.shields.io/github/license/gadevsbr/gUI)](https://github.com/gadevsbr/gUI/blob/main/LICENSE)
 [![docs](https://img.shields.io/badge/docs-live-0d7c6b)](https://gadevsbr.github.io/gUI/)
 [![wiki](https://img.shields.io/badge/wiki-available-2359cc)](https://github.com/gadevsbr/gUI/wiki)
@@ -46,13 +46,13 @@ This makes gUI especially useful for:
 
 Subpath exports:
 
-- `@bragamateus/gui/compiler`
-- `@bragamateus/gui/devtools`
+- `@gadevsbr/gui/compiler`
+- `@gadevsbr/gui/devtools`
 
 ## Install
 
 ```bash
-npm install @bragamateus/gui
+npm install @gadevsbr/gui
 ```
 
 GitHub Packages:
@@ -69,7 +69,7 @@ gUI can run directly in the browser with no bundler, no JSX transform, and no bu
 
 ```html
 <script type="module">
-import { createApp, html, signal } from "https://esm.sh/@bragamateus/gui";
+import { createApp, html, signal } from "https://esm.sh/@gadevsbr/gui";
 
 const count = signal(0);
 
@@ -91,7 +91,7 @@ This mode is a strong fit for browser extensions, embedded widgets, injected scr
 ## Runtime example
 
 ```js
-import { createApp, computed, html, list, signal } from "@bragamateus/gui";
+import { createApp, computed, html, list, signal } from "@gadevsbr/gui";
 
 const count = signal(0);
 const rows = signal([
@@ -148,7 +148,7 @@ It supports:
 - same-origin anchor interception in `history` mode
 
 ```js
-import { Route, Router, html } from "@bragamateus/gui";
+import { Route, Router, html } from "@gadevsbr/gui";
 
 function Home() {
   return html`<h1>Home</h1>`;
@@ -178,7 +178,7 @@ Use it directly inside a template or pass it to `createApp()` just like any othe
 `createStore()` gives you deep reactive proxies for objects and arrays. `createResource()` wraps async work in a reactive interface. `on()` turns DOM input events into a signal or setter write.
 
 ```js
-import { createApp, createResource, createStore, html, on, signal } from "@bragamateus/gui";
+import { createApp, createResource, createStore, html, on, signal } from "@gadevsbr/gui";
 
 const profile = createStore({
   user: {
@@ -241,7 +241,7 @@ Compiler exports:
 
 ```js
 import { defineConfig } from "vite";
-import { guiVitePlugin } from "@bragamateus/gui/compiler";
+import { guiVitePlugin } from "@gadevsbr/gui/compiler";
 
 export default defineConfig({
   plugins: [guiVitePlugin()],
@@ -252,7 +252,7 @@ export default defineConfig({
 
 ```js
 import { build } from "esbuild";
-import { guiEsbuildPlugin } from "@bragamateus/gui/compiler";
+import { guiEsbuildPlugin } from "@gadevsbr/gui/compiler";
 
 await build({
   entryPoints: ["src/main.js"],
@@ -268,12 +268,12 @@ gUI ships with two runtime observation layers:
 
 1. Root-package DOM update hooks:
    `setDomUpdateHook()` and `subscribeDomUpdates()`
-2. Visual inspector from `@bragamateus/gui/devtools`
+2. Visual inspector from `@gadevsbr/gui/devtools`
 
 The inspector is opt-in and is not mounted unless you explicitly import and start it:
 
 ```js
-import { createInspector } from "@bragamateus/gui/devtools";
+import { createInspector } from "@gadevsbr/gui/devtools";
 
 createInspector({
   target: "#app",
@@ -449,7 +449,7 @@ npm run pack:dry-run
 
 ## Package details
 
-- NPM: `@bragamateus/gui`
+- NPM: `@gadevsbr/gui`
 - GitHub Packages: `@gadevsbr/gui`
 - ESM package
 - TypeScript declarations included

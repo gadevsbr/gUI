@@ -14,7 +14,7 @@ body:
     id: version
     attributes:
       label: Package version
-      description: Which version of `@bragamateus/gui` are you using?
+      description: Which version of `@gadevsbr/gui` are you using?
       placeholder: "1.2.1"
     validations:
       required: true
