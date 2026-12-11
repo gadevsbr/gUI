@@ -143,23 +143,104 @@ describe("locateTemplateParts()", () => {
     const strings = ["<div id=\"", "\">", "</div>"];
     const { template, parts } = compileTemplate(strings);
     const fragment = template.content.cloneNode(true);
-    
+
     const located = locateTemplateParts(fragment, parts);
-    
+
     expect(located.length).toBe(2);
-    
+
     // Part 0 é attribute
     expect(located[0].type).toBe("attribute");
     expect(located[0].name).toBe("id");
     expect(located[0].element).toBeInstanceOf(Element);
-    
+
     // Part 1 é node
     expect(located[1].type).toBe("node");
     expect(located[1].anchor).toBeInstanceOf(Comment);
     expect(located[1].currentType).toBe("empty");
     expect(located[1].currentNodes).toEqual([]);
-    
+
     // Confirma que os atributos __gui_attr_*__ foram removidos dos elementos
     expect(located[0].element.hasAttribute("id")).toBe(false);
+  });
+
+  it("compileTemplate anexa o caminho de cada part", () => {
+    const strings = ["<ul><li><span>", "</span><strong>", "</strong></li></ul>"];
+    const { parts } = compileTemplate(strings);
+
+    expect(parts.length).toBe(2);
+    for (const part of parts) {
+      expect(Array.isArray(part.path)).toBe(true);
+      expect(part.path.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("localiza parts aninhadas seguindo os caminhos pré-computados", () => {
+    const strings = ["<ul><li><span>", "</span><strong>", "</strong></li></ul>"];
+    const { template, parts } = compileTemplate(strings);
+    const fragment = template.content.cloneNode(true);
+
+    const located = locateTemplateParts(fragment, parts);
+
+    expect(located.length).toBe(2);
+    expect(located[0].anchor).toBeInstanceOf(Comment);
+    expect(located[0].anchor.parentNode.tagName).toBe("SPAN");
+    expect(located[1].anchor).toBeInstanceOf(Comment);
+    expect(located[1].anchor.parentNode.tagName).toBe("STRONG");
+  });
+
+  it("localiza atributo parcial seguindo o caminho, com prefixo e sufixo", () => {
+    const strings = ["<div class=\"btn ", "\">", "</div>"];
+    const { template, parts } = compileTemplate(strings);
+    const fragment = template.content.cloneNode(true);
+
+    const located = locateTemplateParts(fragment, parts);
+
+    expect(located[0].type).toBe("attribute-partial");
+    expect(located[0].element).toBeInstanceOf(Element);
+    expect(located[0].prefix).toBe("btn ");
+    expect(located[0].suffix).toBe("");
+    // O valor do atributo ainda carrega o marcador aqui — é o setupBindings
+    // que compõe o valor final; a localização só extrai prefixo/sufixo.
+    expect(located[0].element.getAttribute("class")).toContain("__gui_attr_0__");
+  });
+
+  it("retorna lista vazia sem percorrer o fragmento quando não há parts", () => {
+    const strings = ["<div class=\"detail-box\"><span>Texto</span></div>"];
+    const { template, parts } = compileTemplate(strings);
+
+    expect(parts.length).toBe(0);
+    const fragment = template.content.cloneNode(true);
+    expect(locateTemplateParts(fragment, parts)).toEqual([]);
+  });
+
+  it("cai no fallback por walkers quando as definições não trazem caminho", () => {
+    const strings = ["<div id=\"", "\">", "</div>"];
+    const { template, parts } = compileTemplate(strings);
+    const withoutPaths = parts.map(({ path, ...rest }) => rest);
+    const fragment = template.content.cloneNode(true);
+
+    const located = locateTemplateParts(fragment, withoutPaths);
+
+    expect(located.length).toBe(2);
+    expect(located[0].type).toBe("attribute");
+    expect(located[0].element).toBeInstanceOf(Element);
+    expect(located[1].type).toBe("node");
+    expect(located[1].anchor).toBeInstanceOf(Comment);
+  });
+
+  it("cai no fallback por walkers quando um caminho está adulterado", () => {
+    const strings = ["<ul><li><span>", "</span><strong>", "</strong></li></ul>"];
+    const { template, parts } = compileTemplate(strings);
+    const tampered = parts.map((part, index) =>
+      index === 0 ? { ...part, path: [99, 99] } : part,
+    );
+    const fragment = template.content.cloneNode(true);
+
+    const located = locateTemplateParts(fragment, tampered);
+
+    expect(located.length).toBe(2);
+    expect(located[0].anchor).toBeInstanceOf(Comment);
+    expect(located[0].anchor.parentNode.tagName).toBe("SPAN");
+    expect(located[1].anchor).toBeInstanceOf(Comment);
   });
 });

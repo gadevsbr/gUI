@@ -187,11 +187,203 @@ export function compileTemplate(strings) {
     parts,
   };
 
+  // Os caminhos de cada part são calculados UMA vez aqui, em tempo de
+  // compilação, e reutilizados em todas as instanciações: localizar as parts
+  // seguindo índices de filhos é O(profundidade) por part, contra duas
+  // passagens de TreeWalker + 3 Maps + Array.from(attributes) por instância
+  // no caminho antigo. O profile dos cenários keyedReorder e scopedDisposal
+  // mostrou locateTemplateParts como hotspot (5-6% do tempo acumulado) e
+  // a criação/destruição de registros como dominante — cada registro novo
+  // instancia um template. Sem path (part não encontrada aqui), a
+  // instanciação cai no fallback por walkers.
+  attachPartPaths(template.content, parts);
+
   templateCache.set(strings, compiled);
   return compiled;
 }
 
+/**
+ * Calcula o caminho de índices de filhos da raiz até o nó: [0, 2, 1]
+ * significa raiz.childNodes[0].childNodes[2].childNodes[1]. O caminho é
+ * estável entre clones do mesmo template (mesma estrutura).
+ */
+function computeChildPath(root, node) {
+  const path = [];
+  let current = node;
+
+  while (current && current !== root) {
+    const parent = current.parentNode;
+
+    if (!parent) {
+      return null;
+    }
+
+    path.unshift(Array.prototype.indexOf.call(parent.childNodes, current));
+    current = parent;
+  }
+
+  return current === root ? path : null;
+}
+
+function attachPartPaths(fragment, parts) {
+  const commentMarkers = new Map();
+  const attributeMarkers = new Map();
+  const partialMarkers = new Map();
+
+  for (const definition of parts) {
+    if (definition.type === "node") {
+      commentMarkers.set(definition.marker, definition);
+      continue;
+    }
+
+    if (
+      definition.type === "attribute-partial" ||
+      definition.type === "attribute-partial-static"
+    ) {
+      partialMarkers.set(definition.marker, definition);
+      continue;
+    }
+
+    attributeMarkers.set(definition.marker, definition);
+  }
+
+  const commentWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_COMMENT);
+  let currentComment = commentWalker.nextNode();
+
+  while (currentComment) {
+    const definition = commentMarkers.get(currentComment.data);
+
+    if (definition) {
+      definition.path = computeChildPath(fragment, currentComment);
+    }
+
+    currentComment = commentWalker.nextNode();
+  }
+
+  const elementWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_ELEMENT);
+  let currentElement = elementWalker.nextNode();
+
+  while (currentElement) {
+    for (const attribute of Array.from(currentElement.attributes)) {
+      const definition = attributeMarkers.get(attribute.value);
+
+      if (definition) {
+        definition.path = computeChildPath(fragment, currentElement);
+        continue;
+      }
+
+      for (const [marker, partialDefinition] of partialMarkers) {
+        if (attribute.value.includes(marker)) {
+          partialDefinition.path = computeChildPath(fragment, currentElement);
+        }
+      }
+    }
+
+    currentElement = elementWalker.nextNode();
+  }
+}
+
+function nodeAtPath(root, path) {
+  let node = root;
+
+  for (let index = 0; index < path.length; index += 1) {
+    node = node?.childNodes?.[path[index]];
+
+    if (!node) {
+      return null;
+    }
+  }
+
+  return node;
+}
+
+/**
+ * Localização rápida por caminhos pré-computados. Retorna null quando
+ * qualquer part não puder ser verificada no caminho esperado — nesse caso
+ * o chamador cai no fallback por walkers.
+ */
+function locateTemplatePartsByPaths(fragment, partDefinitions) {
+  const partMap = new Array(partDefinitions.length);
+
+  for (const definition of partDefinitions) {
+    if (definition.type === "node") {
+      const anchor = nodeAtPath(fragment, definition.path);
+
+      if (!anchor || anchor.nodeType !== 8 || anchor.data !== definition.marker) {
+        return null;
+      }
+
+      partMap[definition.index] = {
+        ...definition,
+        anchor,
+        currentType: "empty",
+        currentNodes: [],
+        textNode: null,
+      };
+      continue;
+    }
+
+    const element = nodeAtPath(fragment, definition.path);
+
+    if (!element || element.nodeType !== 1) {
+      return null;
+    }
+
+    const value = element.getAttribute(definition.name);
+
+    if (value === null || value === undefined || !value.includes(definition.marker)) {
+      return null;
+    }
+
+    if (definition.type === "attribute" || definition.type === "event") {
+      // Valor inteiro: o marcador é o valor completo do atributo.
+      if (value !== definition.marker) {
+        return null;
+      }
+
+      element.removeAttribute(definition.name);
+      partMap[definition.index] = {
+        ...definition,
+        element,
+      };
+      continue;
+    }
+
+    // Interpolação parcial: o marcador é uma substring do valor; prefixo e
+    // sufixo são extraídos do valor real parseado.
+    const markerAt = value.indexOf(definition.marker);
+    partMap[definition.index] = {
+      ...definition,
+      element,
+      prefix: value.slice(0, markerAt),
+      suffix: value.slice(markerAt + definition.marker.length),
+    };
+  }
+
+  return partMap;
+}
+
 export function locateTemplateParts(fragment, partDefinitions) {
+  // Template sem interpolações (ex.: subárvore estática remontada a cada
+  // ciclo): não há nada para localizar — evita duas passagens de TreeWalker
+  // por instanciação.
+  if (partDefinitions.length === 0) {
+    return [];
+  }
+
+  // Fast path: todas as definições trazem o caminho pré-computado.
+  if (partDefinitions.every((definition) => Array.isArray(definition.path))) {
+    const located = locateTemplatePartsByPaths(fragment, partDefinitions);
+
+    if (located) {
+      return located;
+    }
+  }
+
+  return locateTemplatePartsByWalkers(fragment, partDefinitions);
+}
+
+function locateTemplatePartsByWalkers(fragment, partDefinitions) {
   const partMap = new Array(partDefinitions.length);
   const commentMarkers = new Map();
   const attributeMarkers = new Map();

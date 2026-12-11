@@ -33,6 +33,15 @@ describe("ownership system", () => {
       const owner = withOwner(null, () => createOwner("sem-pai"));
       expect(owner.parent).toBeNull();
     });
+
+    it("cria owner com coleções lazy (null até o primeiro uso)", () => {
+      // Performance: a maioria dos owners nunca tem filhos, disposables
+      // ou contextos — as coleções só são alocadas quando usadas.
+      const owner = createOwner("lazy");
+      expect(owner.children).toBeNull();
+      expect(owner.contexts).toBeNull();
+      expect(owner.disposables).toBeNull();
+    });
   });
 
   describe("withOwner()", () => {
@@ -163,6 +172,12 @@ describe("ownership system", () => {
       disposeOwner(owner); // segunda vez
 
       expect(cleanup).toHaveBeenCalledTimes(1);
+    });
+
+    it("dispose de owner sem filhos nem disposables não lança", () => {
+      const owner = createOwner("vazio");
+      expect(() => disposeOwner(owner)).not.toThrow();
+      expect(owner.disposed).toBe(true);
     });
   });
 });
