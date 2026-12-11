@@ -1,5 +1,5 @@
 {
-  "name": "@gadevsbr/gui",
+  "name": "@gadevsbrazil/gui",
   "version": "1.0.0",
   "description": "Minimal performance-first UI runtime with fine-grained reactivity and direct DOM bindings.",
   "license": "MIT",

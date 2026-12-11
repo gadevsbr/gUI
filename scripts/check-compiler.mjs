@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { transformGuiTemplates } from "../gui/compiler/transform.js";
 
 const source = [
-  'import { html } from "@gadevsbr/gui";',
+  'import { html } from "@gadevsbrazil/gui";',
   "const view = html`",
   '  <button on:click=${() => count.value += 1}>+</button>',
   '  <p title=${count.value * 2}>${count.value * 2}</p>',
