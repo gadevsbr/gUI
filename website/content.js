@@ -39,7 +39,7 @@ export const featureHighlights = [
   {
     eyebrow: "Zero Build Step",
     title: "Runs in the browser without a bundler or JSX compiler",
-    body: "Drop a single script module tag and you have a full reactive runtime. No build pipeline, no toolchain, no JSX. SolidJS, Svelte, and most modern frameworks cannot offer this without regressing to a worse model.",
+    body: "Drop a single script module tag and you have a reactive runtime — no build pipeline, no toolchain, no JSX. Frameworks built around a compiler (SolidJS, Svelte) trade that away for other ergonomics; gUI keeps the runtime itself usable as-is.",
   },
   {
     eyebrow: "Reactive Core",
@@ -54,7 +54,7 @@ export const featureHighlights = [
   {
     eyebrow: "Web Components",
     title: "Ship standards-based custom elements without losing fine-grained reactivity",
-    body: "The new `defineElement()` API turns gUI components into native Custom Elements with reactive props, JS property sync, and automatic cleanup on disconnect.",
+    body: "The `defineElement()` API turns gUI components into native Custom Elements with reactive props, JS property sync, and automatic cleanup on disconnect.",
   },
   {
     eyebrow: "Operational Clarity",
@@ -64,7 +64,7 @@ export const featureHighlights = [
   {
     eyebrow: "Instrumentation First",
     title: "Inspect the real graph and the real DOM writes",
-    body: "gUI now ships with an official visual inspector, DOM update subscriptions, and runtime snapshots so you can see exact writes, moves, flushes, and cleanups in the browser.",
+    body: "gUI ships with an official visual inspector, DOM update subscriptions, and runtime snapshots so you can see exact writes, moves, flushes, and cleanups in the browser — the playground below uses it live.",
   },
 ];
 
@@ -200,11 +200,11 @@ export const coreConcepts = [
   },
   {
     title: "The runtime stays explicit",
-    summary: "gUI v1 intentionally exposes where runtime template limits exist instead of hiding them behind magic.",
+    summary: "gUI intentionally exposes where runtime template limits exist instead of hiding them behind magic.",
     bullets: [
       "Use direct reads like `${count.value}` for simple bindings.",
       "Wrap complex expressions in getters or `computed()` when they need reactivity.",
-      "Use the optional compiler when you want richer template expressions without changing the runtime model.",
+      "Partial attribute interpolation (class=\"btn ${tone.value}\") is supported; richer expressions still belong in getters or computeds.",
     ],
   },
 ];
@@ -432,9 +432,9 @@ export const apiReference = [
     category: "Rendering",
     summary: "Tagged template runtime that compiles static structure once and binds dynamic DOM slots directly.",
     details: [
-      "Supports node parts, attribute parts, and `on:*` listeners.",
+      "Supports node parts, attribute parts (including partial interpolation like class=\"btn ${tone.value}\"), and `on:*` listeners.",
       "Direct reads like `${count.value}` are reactive during setup.",
-      "Use computeds or getters for richer reactive expressions in v1.",
+      "Use computeds or getters for richer reactive expressions.",
     ],
   },
   {
@@ -505,6 +505,63 @@ export const apiReference = [
     ],
   },
   {
+    name: "list(source, key, render, options?)",
+    category: "Rendering",
+    summary: "Keyed list binding with stable per-item ownership: reorders move existing DOM nodes instead of recreating them.",
+    details: [
+      "`source` can be an array, a signal/computed, or a getter returning an array.",
+      "`key` is a property name or a `(item, index) => key` function; keys must be unique and non-empty.",
+      "`render(itemSignal, indexSignal, key)` receives reactive item/index signals, so a reused record updates in place.",
+      "Removed records dispose their owner scope and nested effects.",
+    ],
+  },
+  {
+    name: "Show / Switch / Match",
+    category: "Rendering",
+    summary: "Conditional branches with scoped ownership: the inactive branch is disposed, not hidden.",
+    details: [
+      "`Show({ when, children, fallback })` renders `children` (a value or a function of the truthy value) or `fallback`.",
+      "`Switch([Match({ when, children }), ...], fallback?)` renders the first matching case.",
+      "`when` accepts a plain value, a signal/computed, or a getter.",
+    ],
+  },
+  {
+    name: "ErrorBoundary({ fallback, children })",
+    category: "Rendering",
+    summary: "Isolates a subtree: if rendering or an effect inside it throws, the subtree is disposed and the fallback renders instead.",
+    details: [
+      "`fallback` can be a static value or a function receiving the error.",
+      "Without a boundary, an effect error is reported and the rest of the flush continues.",
+    ],
+  },
+  {
+    name: "Portal(target, children, options?)",
+    category: "Rendering",
+    summary: "Renders children into another DOM target while keeping gUI ownership and cleanup.",
+    details: [
+      "`target` is a selector, element, or fragment (or a reactive source of one); children keep their owner scope.",
+      "Useful for overlays, toasts, and widgets that must escape local stacking or overflow contexts.",
+    ],
+  },
+  {
+    name: "createContext / provideContext / useContext",
+    category: "Composition",
+    summary: "Scoped context values that follow the owner tree, without rerendering consumers.",
+    details: [
+      "Provide a value (often a signal or store) once; descendants read it with `useContext()`.",
+      "Reactivity still flows through the signals you put in the context.",
+    ],
+  },
+  {
+    name: "mergeProps / splitProps",
+    category: "Composition",
+    summary: "Prop helpers that preserve getters, so reactive props stay reactive across component boundaries.",
+    details: [
+      "`mergeProps(...)` layers defaults under incoming props without flattening reactive getters.",
+      "`splitProps(props, keys)` separates local props from the rest you forward.",
+    ],
+  },
+  {
     name: "setDomUpdateHook(fn)",
     category: "Debugging",
     summary: "Sets the legacy single-listener DOM write hook for exact text, attribute, and structural updates.",
@@ -559,27 +616,27 @@ export const performanceMatrix = [
   {
     label: "Build requirement",
     gui: "None — runs from a CDN import or local ESM module",
-    expensive: "JSX compiler and bundler required by most modern reactive frameworks",
+    expensive: "A compiler/bundler step is part of the normal workflow for JSX- or SFC-based frameworks",
   },
   {
     label: "State write",
     gui: "Invalidates direct dependents only",
-    expensive: "Can trigger a broad component rerender path",
+    expensive: "In rerender-based models, a write can re-execute a whole component subtree",
   },
   {
     label: "Derived values",
     gui: "Lazy and cached until read",
-    expensive: "Often recomputed as part of whole-view execution",
+    expensive: "In rerender-based models, derivations often recompute with the view unless memoized by hand",
   },
   {
     label: "DOM mutation",
     gui: "Text, attribute, or node slot patch",
-    expensive: "Tree walk plus diff before patch",
+    expensive: "Virtual-DOM models walk and diff a tree before patching",
   },
   {
-    label: "Developer feedback loop",
+    label: "Developer feedback",
     gui: "Visual inspector, graph snapshots, and actual DOM writes",
-    expensive: "Infer work indirectly from component reruns",
+    expensive: "Work is usually inferred indirectly from component reruns and profiler traces",
   },
 ];
 
@@ -589,8 +646,8 @@ export const roadmapMilestones = [
     title: "Zero-Build ergonomics and devtools depth",
     items: [
       "CDN-first docs, examples, and playground entry points",
-      "Context and prop helpers that preserve one-time component execution",
       "Deeper devtools: source edge tracing, subscriber ownership graph, flush order",
+      "Cheaper record creation under list churn (the current weak spot — see Performance)",
     ],
   },
   {
@@ -598,8 +655,8 @@ export const roadmapMilestones = [
     title: "Production confidence and composition scale",
     items: [
       "Profiler-grade timelines correlating subscriber flushes with DOM work",
-      "Data-loading and resource primitives that preserve explicit ownership",
-      "Compiler diagnostics and opt-out annotations for edge-case expressions",
+      "Hardening the existing resource, router, store, and Web Component surfaces",
+      "More worked examples for widgets, extensions, and embedded surfaces",
     ],
   },
   {
@@ -620,10 +677,10 @@ export const faqItems = [
   },
   {
     question: "Can gUI handle full products or only demos?",
-    answer: "It is appropriate for real products as long as you embrace its model: components are setup functions and ongoing behavior lives in signals, computeds, effects, and bindings.",
+    answer: "It can be, as long as you embrace its model — components are setup functions and ongoing behavior lives in signals, computeds, effects, and bindings — and you do not need SSR/hydration or a large third-party ecosystem today. This docs site, the demos, and the benchmark harness are all built with it.",
   },
   {
-    question: "Why are arbitrary inline expressions not always reactive in v1?",
+    question: "Why are arbitrary inline expressions not always reactive?",
     answer: "Runtime tagged templates receive values after JavaScript has already evaluated the expression. Wrap richer expressions in `computed()` or getter functions when they need reactivity.",
   },
   {
@@ -635,16 +692,16 @@ export const faqItems = [
     answer: 'Use `createInspector()` from `@bragamateus/gui/devtools` for the visual overlay, or `subscribeDomUpdates()` / `setDomUpdateHook()` when you want the raw event stream. The playground on this site demonstrates that pattern.',
   },
   {
-    question: "What is the biggest missing piece after v1?",
-    answer: "Deeper graph tooling, profiler-grade timelines, and higher-level composition helpers are now the highest-value next steps without giving up the one-time execution model.",
+    question: "What are the honest limits today?",
+    answer: "No SSR or hydration yet, a much smaller ecosystem than React/Solid/Vue, and creating fresh list records under heavy churn still costs more than in mature compiled runtimes. Deeper graph tooling and profiler-grade timelines are the highest-value next steps.",
   },
   {
     question: "How does gUI compare to SolidJS?",
-    answer: "SolidJS is a complete application framework with JSX, a compiler, SSR, and a large ecosystem. gUI is a focused runtime with the same fine-grained reactive core but zero build requirements. If you need SSR, routing, and a meta-framework, SolidJS is the right choice. If you need a reactive runtime that works in a browser extension, injected widget, CMS page, or any build-free context, gUI is the only serious option.",
+    answer: "SolidJS is a complete application framework with JSX, a compiler, SSR, and a large ecosystem, built on a similar fine-grained reactive idea. gUI is a smaller, focused runtime whose differentiators are the real zero-build mode, direct DOM bindings, and the visual DOM-write inspector. If you need SSR, a meta-framework, or a big ecosystem today, SolidJS (or React/Vue) is the safer choice. If you need fine-grained reactivity in a browser extension, injected widget, CMS page, or any build-free context, gUI is designed exactly for that.",
   },
   {
     question: "Does gUI require a build step?",
-    answer: "No. The runtime-only mode works from a local ESM import or a CDN URL in a module script tag. The optional compiler plugin improves template ergonomics for build-based projects but is never required.",
+    answer: "No. The runtime works from a local ESM import or a CDN URL in a module script tag. An optional compiler package exists for build-based projects, but it is never required to use gUI.",
   },
   {
     question: "Can I use gUI without npm or a bundler?",
@@ -682,31 +739,69 @@ export const comparisonRows = [
   {
     feature: "Build step required",
     gui: "No — runs from CDN or local ESM",
-    alternative: "Yes — JSX compiler, bundler, or both for most reactive frameworks",
+    alternative: "Usually — JSX/SFC compilation and a bundler are the normal workflow",
   },
   {
     feature: "JSX or custom syntax required",
     gui: "No — standard html tagged template, zero tooling",
-    alternative: "Required by SolidJS and Svelte; significant DX investment elsewhere",
+    alternative: "JSX (SolidJS, React) or SFC syntax (Svelte, Vue) in the standard setup",
   },
   {
     feature: "Fine-grained reactivity",
     gui: "Yes — signal, computed, effect graph with direct DOM subscriptions",
-    alternative: "Yes in SolidJS and Preact Signals; absent or coarse in most others",
+    alternative: "Also yes in SolidJS and signal-based libraries; coarser in rerender-based models",
   },
   {
     feature: "Keyed list reconciliation",
     gui: "Yes — stable per-item ownership, exact DOM moves on reorder",
-    alternative: "Yes in SolidJS For; absent or partial in most no-build alternatives",
+    alternative: "Also yes in SolidJS `<For>` and keyed reconcilers elsewhere",
   },
   {
     feature: "Visual DOM write inspector",
     gui: "Built-in — official overlay, timeline, source labels, event stream",
-    alternative: "Third-party browser extension or absent",
+    alternative: "Usually a third-party extension or profiler, focused on components rather than DOM writes",
   },
   {
     feature: "Works in browser extensions",
     gui: "Yes — no bundler means no manifest or CSP complications",
-    alternative: "Requires significant build configuration in most frameworks",
+    alternative: "Possible, but normally means configuring a bundler for the extension build",
+  },
+];
+
+export const benchmarkSnapshot = {
+  title: "Measured snapshot — read the label before the numbers",
+  caveat:
+    "happy-dom benchmark, median timings, no layout and no paint. These numbers compare runtime update work in a simulated DOM; they are not browser production timings and they move with machine load and run-to-run variance. Reproduce or challenge them in the benchmark harness linked above.",
+  columns: ["Scenario", "gUI", "Solid", "Vue", "React"],
+  rows: [
+    {
+      scenario: "Update in place",
+      note: "Existing bindings updated where they already live — the case fine-grained reactivity is built for.",
+      values: ["0.19 ms", "0.49 ms", "0.50 ms", "0.25 ms"],
+    },
+    {
+      scenario: "Text burst",
+      note: "Many text writes in one flush. gUI lands in the same range as the others here — not a blowout in either direction.",
+      values: ["0.80 ms", "0.47 ms", "0.57 ms", "0.73 ms"],
+    },
+  ],
+};
+
+export const honestLimits = [
+  {
+    title: "No SSR / hydration today.",
+    body: "gUI renders on the client. If server rendering or hydration is a hard requirement, pick a framework that already ships it.",
+  },
+  {
+    title: "Smaller ecosystem.",
+    body: "Fewer libraries, examples, and answers than React, Vue, or Solid. You will write more of the surrounding glue yourself.",
+  },
+  {
+    title: "Record creation under churn costs more.",
+    body: "Updating in place is the strong case; creating and disposing many fresh list records is still comparatively expensive, and it is an active optimization target.",
+  },
+  {
+    title: "Template expressions are explicit.",
+    body: "Direct reads bind reactively; richer expressions need a getter or computed. That is deliberate, but it is less magical than a compiler.",
   },
 ];

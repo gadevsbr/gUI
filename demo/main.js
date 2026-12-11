@@ -1,6 +1,32 @@
 import { computed, createApp, effect, html, list, setDomUpdateHook, signal } from "../gui/index.js";
 import { createInspector } from "../gui/devtools/index.js";
 
+// The same shell is served from the repository root locally and from
+// /demo/ on GitHub Pages, where the home and sibling demos live one
+// level up. Normalize the cross-page links for the published layout
+// without requiring a workflow rewrite for every href.
+function normalizeSiteLinks() {
+  const publishedDemo = /\/demo\/(?:index\.html)?$/.test(window.location.pathname);
+  if (!publishedDemo) {
+    return;
+  }
+
+  const hrefs = {
+    home: "../index.html",
+    ecommerce: "./ecommerce/",
+    benchmark: "../benchmark/index.html",
+  };
+
+  for (const link of document.querySelectorAll("[data-site-link]")) {
+    const href = hrefs[link.dataset.siteLink];
+    if (href) {
+      link.setAttribute("href", href);
+    }
+  }
+}
+
+normalizeSiteLinks();
+
 function createMetric(id, label, value) {
   return { id, label, value };
 }
@@ -145,6 +171,8 @@ function DetailSurface() {
       <h3 data-label="detail-title">This subtree is mounted on demand.</h3>
       <p>
         Toggle it off and gUI disposes nested effects before the DOM nodes leave the tree.
+        Its live bindings below keep tracking count and theme while it is mounted — and stop
+        the moment it is disposed.
       </p>
 
       <div class="detail-grid">
@@ -195,32 +223,43 @@ function App() {
 
   return html`
     <main class="demo-shell" data-label="shell" data-theme=${theme.value}>
-      <section class="hero">
-        <p class="eyebrow">gUI v1.1 milestone</p>
+      <section class="hero" aria-label="Runtime overview">
+        <p class="eyebrow">Fine-grained runtime · zero-build · inspector on</p>
         <h1 class="title" data-label="title">${title.value}</h1>
         <p class="lede">
-          Component setup still runs once. The runtime now also keeps keyed rows stable and
-          disposes swapped subtrees cleanly.
+          Component setup runs exactly once. After that, signals write straight to the nodes
+          bound to them — no Virtual DOM diff, no rerender pass. Keyed rows stay stable across
+          reorders, and swapped subtrees dispose their nested effects cleanly.
+        </p>
+        <p class="watch-note">
+          <span class="watch-label">What to watch:</span> use every control on this page and
+          check that “App executions” never leaves 1, while the DOM update stream lists only
+          the writes each change actually needs.
         </p>
 
         <div class="setup-metric">
-          <span class="metric-label">App executions</span>
+          <span class="metric-label">App executions (stays 1)</span>
           <strong class="metric-value" data-label="setup-count">${appExecutions}</strong>
         </div>
 
         <div class="controls controls--dense">
           <button
+            type="button"
             class="action"
+            aria-pressed=${() => String(devtoolsEnabled.value)}
             on:click=${() => {
               devtoolsEnabled.value = !devtoolsEnabled.value;
             }}
           >
-            ${() => (devtoolsEnabled.value ? "Disable devtools" : "Enable devtools")}
+            ${() =>
+              devtoolsEnabled.value
+                ? "Disable inspector (devtools)"
+                : "Enable inspector (devtools)"}
           </button>
         </div>
       </section>
 
-      <section class="panel panel--live">
+      <section class="panel panel--live" aria-label="Reactive text and attribute bindings">
         <div class="panel-header">
           <div>
             <p class="panel-kicker">Reactive surface</p>
@@ -228,6 +267,14 @@ function App() {
           </div>
           <span class=${badgeClass.value} data-label="badge">${parity.value}</span>
         </div>
+
+        <p class="watch-note">
+          <span class="watch-label">What to watch:</span> Increment writes count, double, and
+          parity as isolated text updates (plus the badge class when parity flips). Swapping the
+          title is a single text write. Toggling the theme is a single
+          <code>data-theme</code> attribute write on the shell — and it re-skins the accent
+          color you see here.
+        </p>
 
         <div class="stat-grid">
           <article class="stat">
@@ -247,9 +294,14 @@ function App() {
         </div>
 
         <div class="controls">
-          <button class="action action--primary" on:click=${() => (count.value += 1)}>Increment</button>
-          <button class="action" on:click=${() => (count.value -= 1)}>Decrement</button>
+          <button type="button" class="action action--primary" on:click=${() => (count.value += 1)}>
+            Increment count
+          </button>
+          <button type="button" class="action" on:click=${() => (count.value -= 1)}>
+            Decrement count
+          </button>
           <button
+            type="button"
             class="action"
             on:click=${() => {
               title.value =
@@ -258,20 +310,21 @@ function App() {
                   : "High-performance DOM bindings";
             }}
           >
-            Toggle title
+            Swap title text
           </button>
           <button
+            type="button"
             class="action"
             on:click=${() => {
               theme.value = theme.value === "signal" ? "computed" : "signal";
             }}
           >
-            Toggle theme attribute
+            Toggle data-theme attribute
           </button>
         </div>
       </section>
 
-      <section class="panel panel--list">
+      <section class="panel panel--list" aria-label="Keyed list reconciliation">
         <div class="panel-header">
           <div>
             <p class="panel-kicker">Keyed reconciliation</p>
@@ -286,6 +339,12 @@ function App() {
         <p class="panel-copy">
           The list helper creates one owned subtree per key. Reorders move existing nodes.
           Value changes for the same key update only the bindings inside that row.
+        </p>
+
+        <p class="watch-note">
+          <span class="watch-label">What to watch:</span> Rotate and Reverse move the same row
+          nodes — “Row setups” does not grow. Update middle rewrites only that row's label and
+          value. Add head creates exactly one new scope; Drop tail disposes exactly one.
         </p>
 
         <div class="mini-grid">
@@ -311,11 +370,15 @@ function App() {
         </p>
 
         <div class="controls controls--dense">
-          <button class="action action--primary" on:click=${rotateMetrics}>Rotate keys</button>
-          <button class="action" on:click=${reverseMetrics}>Reverse</button>
-          <button class="action" on:click=${bumpMiddleMetric}>Update middle value</button>
-          <button class="action" on:click=${prependMetric}>Add head</button>
-          <button class="action" on:click=${dropTailMetric}>Drop tail</button>
+          <button type="button" class="action action--primary" on:click=${rotateMetrics}>
+            Rotate keys
+          </button>
+          <button type="button" class="action" on:click=${reverseMetrics}>Reverse order</button>
+          <button type="button" class="action" on:click=${bumpMiddleMetric}>
+            Update middle row
+          </button>
+          <button type="button" class="action" on:click=${prependMetric}>Add row at head</button>
+          <button type="button" class="action" on:click=${dropTailMetric}>Drop tail row</button>
         </div>
 
         <ul class="queue-list">
@@ -323,7 +386,7 @@ function App() {
         </ul>
       </section>
 
-      <section class="panel panel--disposal">
+      <section class="panel panel--disposal" aria-label="Dynamic subtree disposal">
         <div class="panel-header">
           <div>
             <p class="panel-kicker">Dynamic subtree disposal</p>
@@ -334,6 +397,13 @@ function App() {
             <strong data-label="detail-mounts">${detailMounts.value}</strong>
           </div>
         </div>
+
+        <p class="watch-note">
+          <span class="watch-label">What to watch:</span> hide the detail subtree and “Live
+          detail scopes” drops while “Disposed detail scopes” climbs — the nested effects are
+          released before the nodes leave. Show it again and a fresh scope mounts, already
+          tracking the current count and theme.
+        </p>
 
         <div class="mini-grid">
           <article class="mini-stat">
@@ -349,7 +419,9 @@ function App() {
 
         <div class="controls controls--dense">
           <button
+            type="button"
             class="action action--primary"
+            aria-pressed=${() => String(showInspector.value)}
             on:click=${() => {
               showInspector.value = !showInspector.value;
             }}
@@ -361,12 +433,14 @@ function App() {
         ${() => (showInspector.value ? DetailSurface() : null)}
       </section>
 
-      <section class="panel panel--static">
+      <section class="panel panel--static" aria-label="Static subtree">
         <p class="panel-kicker">Static subtree</p>
         <h2>Never re-created on count or list changes</h2>
         <p>
-          The debug stream on the right should show text writes, attribute writes, and the
-          structural inserts and removals needed for keyed movement only.
+          This panel has no bindings, so nothing here is ever rewritten. That is the whole
+          model: the DOM update stream beside this demo should only ever show the text writes,
+          attribute writes, and structural inserts or removals that a change actually needs —
+          nothing for panels like this one.
         </p>
       </section>
     </main>
@@ -410,7 +484,15 @@ effect(() => {
 
 const updatesElement = document.querySelector("#updates");
 const updateCountElement = document.querySelector("#update-count");
-let updateCount = 0;
+const streamStatusElement = document.querySelector("#stream-status");
+const clearUpdatesButton = document.querySelector("#clear-updates");
+const writeCountElements = {
+  text: document.querySelector("#update-count-text"),
+  attribute: document.querySelector("#update-count-attribute"),
+  structure: document.querySelector("#update-count-structure"),
+};
+const writeCounts = { total: 0, text: 0, attribute: 0, structure: 0 };
+const MAX_STREAM_ENTRIES = 12;
 
 function labelForEvent(event) {
   if (event.type === "text") {
@@ -436,25 +518,97 @@ function describeEvent(event) {
   return `${event.action} node`;
 }
 
+function kindForEvent(event) {
+  if (event.type === "text" || event.type === "attribute") {
+    return event.type;
+  }
+
+  return "structure";
+}
+
+function renderWriteCounts() {
+  if (updateCountElement) {
+    updateCountElement.textContent = String(writeCounts.total);
+  }
+
+  for (const kind of Object.keys(writeCountElements)) {
+    const element = writeCountElements[kind];
+
+    if (element) {
+      element.textContent = String(writeCounts[kind]);
+    }
+  }
+}
+
+function showStreamPlaceholder(message) {
+  if (!updatesElement) {
+    return;
+  }
+
+  const placeholder = document.createElement("li");
+  placeholder.className = "update-empty";
+  placeholder.textContent = message;
+  updatesElement.replaceChildren(placeholder);
+}
+
+clearUpdatesButton?.addEventListener("click", () => {
+  writeCounts.total = 0;
+  writeCounts.text = 0;
+  writeCounts.attribute = 0;
+  writeCounts.structure = 0;
+  renderWriteCounts();
+  showStreamPlaceholder(
+    "Stream cleared. The next control you click starts a fresh count of exact DOM writes.",
+  );
+
+  if (streamStatusElement) {
+    streamStatusElement.textContent = "DOM update stream cleared. Counters reset to zero.";
+  }
+});
+
 setDomUpdateHook((event) => {
   const host =
     event.type === "text"
       ? event.node.parentElement?.closest("#app")
       : event.element?.closest?.("#app") ?? event.node?.parentElement?.closest("#app");
 
-  if (!host) {
+  if (!host || !updatesElement) {
     return;
   }
 
-  updateCount += 1;
-  updateCountElement.textContent = String(updateCount);
+  const kind = kindForEvent(event);
+  writeCounts.total += 1;
+  writeCounts[kind] += 1;
+  renderWriteCounts();
 
+  updatesElement.querySelector(".update-empty")?.remove();
+
+  // Built with textContent only: labels and values from the runtime are
+  // data, never markup.
   const item = document.createElement("li");
-  item.className = "update-item";
-  item.innerHTML = `<strong>${labelForEvent(event)}</strong><span>${describeEvent(event)}</span>`;
+  item.className = `update-item update-item--${kind}`;
+
+  const head = document.createElement("span");
+  head.className = "update-item-head";
+
+  const label = document.createElement("strong");
+  label.className = "update-item-label";
+  label.textContent = labelForEvent(event);
+
+  const sequence = document.createElement("span");
+  sequence.className = "update-item-seq";
+  sequence.textContent = `#${writeCounts.total} · ${kind}`;
+
+  head.append(label, sequence);
+
+  const detail = document.createElement("span");
+  detail.className = "update-item-detail";
+  detail.textContent = describeEvent(event);
+
+  item.append(head, detail);
   updatesElement.prepend(item);
 
-  while (updatesElement.children.length > 12) {
+  while (updatesElement.children.length > MAX_STREAM_ENTRIES) {
     updatesElement.removeChild(updatesElement.lastChild);
   }
 });

@@ -4,6 +4,10 @@ All notable changes to gUI will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- **Website and demos refreshed**: the GitHub Pages home/docs, runtime demo, e-commerce showcase, and browser benchmark harness now share a "bench instrument" identity — signal-green/amber channels on warm ink, oscilloscope graticule, Archivo + Instrument Serif + IBM Plex Mono, sharp-cornered plates with registration ticks and instrument-key buttons — while remaining built entirely with the gUI runtime. The home adds a theme toggle, measured happy-dom benchmark snapshot with explicit caveats, honest limits, and updated API coverage; the runtime demo makes DOM-write types and keyed/disposal behavior easier to inspect; the e-commerce demo improves catalog/cart states and checkout feedback; the benchmark harness adds update-in-place, add/remove-one, and filter-toggle scenarios alongside the original microcases. The runtime demo also normalizes its cross-page links for the published `/demo/` layout, so home, e-commerce, and benchmark navigation works both locally and on GitHub Pages.
+
 ## 1.3.0 - 2026-12-10
 
 ### Fixed
